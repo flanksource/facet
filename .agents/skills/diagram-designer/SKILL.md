@@ -109,8 +109,8 @@ Now write code, and iterate: render → look at the PNG → fix → repeat. Neve
    - [ ] No large unused canvas or page region caused by an oversized wrapper, forced page break, or overly strict `break-inside`; continuation pages use the available space
    - [ ] Embedded diagrams follow the existing section heading without repeating the same title and do not start a new page unless the remaining space cannot fit the intact diagram frame
    - [ ] Labels and narrative text wrap naturally to the available width; no manual newline artifacts, avoidable one-word lines, orphaned headings, or isolated continuation fragments
-   - [ ] Every icon is legible: `*White` variants only on colored headers, colored variants on light bodies
-   - [ ] Only `COLORS.*` tokens (hub-and-spoke may use the semantic Tailwind palette); no text below `text-[8px]`
+   - [ ] Every icon is legible: `*White` variants only on colored headers or sufficiently dark bodies (dark chips, night themes), colored variants on light bodies
+   - [ ] Colors come from `COLORS.*` tokens or one shared named theme/role palette (hub-and-spoke may use the semantic Tailwind palette); no scattered color literals; no text below `text-[8px]`
 5. Fix every visible checklist failure and every actionable visual-review finding, then re-render and repeat both reviews. Common symptom → fix:
 
 
@@ -200,7 +200,7 @@ Full list with rationale: **`references/anti-patterns.md`**.
 
 ## Author shapes as JSX
 
-Write every diagram shape (`BoxNode`, `ContainerNode`, `BrandBox`, `BrandContainer`, `Tile`, `Zone`, `Arrow`, and raw SVG `rect`/`circle`/`ellipse`/`line`/`polyline`/`polygon`/`path`/`text`/`g`) as its own JSX element with literal attributes, so a visual editor can change it where it is written. Do not generate shapes from a data array: `zones.map((zone) => <rect x={zone.x} … />)` or `items.map((item) => <BoxNode {...item} />)` leaves nothing to edit in place.
+Write every diagram shape (`BoxNode`, `ContainerNode`, `BrandBox`, `BrandContainer`, `Tile`, `Zone`, `Arrow`, and raw SVG `rect`/`circle`/`ellipse`/`line`/`polyline`/`polygon`/`path`/`text`/`g`) as its own JSX element, so a visual editor can change it where it is written. Attributes may use expressions for ids and theme values, such as `id={id('src')}` or `headerColor={COLORS.primary}`. Do not generate shapes from a data array: `zones.map((zone) => <rect x={zone.x} … />)` or `items.map((item) => <BoxNode {...item} />)` leaves nothing to edit in place.
 
 `facet lint` (and `facet html|png|pdf --lint`) flags exactly that with `no-data-driven-diagram` (a warning): a shape created inside a `.map`/`.flatMap` callback whose attributes, spread or children read the callback's parameter. Maps that render non-shape elements, or shapes that read nothing from the callback, are fine. To run it under `gavel lint` / oxlint, add to `.oxlintrc.json`:
 
