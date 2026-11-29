@@ -9,7 +9,7 @@ A markdown template is compiled into an entry that wraps it in a printable page 
 ```tsx
 <Page pageSize="a4" margins={{ top: 10, right: 10, bottom: 10, left: 10 }}>
   <article className="prose">
-    <Content components={{ Icon }} {...data} />
+    <Content components={{ ...mdxComponents, Icon }} {...data} />
   </article>
 </Page>
 ```
@@ -17,7 +17,7 @@ A markdown template is compiled into an entry that wraps it in a printable page 
 Three things follow from this:
 
 1. **Data arrives as `props.*`, not `data.*`** — write `# {props.title}` in MDX, not `{data.title}`.
-2. `@iconify/react`'s `Icon` is injected into MDX scope automatically.
+2. `@iconify/react`'s `Icon` is injected into MDX scope automatically, and fenced code blocks render through `mdxComponents.pre`: ```` ```csv ```` and ```` ```tsv ```` become tables (first row is the header), JSON, YAML and XML/HTML are syntax-coloured, and single-line JSON is pretty-printed.
 3. Page size and margins are fixed by the wrapper. Override them from the CLI (`--page-size`, `--margin-*`), or switch to a `.tsx` template when you need real control over `Document`/`Page`/chrome.
 
 ## The always-on plugin chain
