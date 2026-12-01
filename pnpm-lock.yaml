@@ -139,11 +139,11 @@ importers:
         version: 2.9.0
     devDependencies:
       '@flanksource/clicky-ui':
-        specifier: 0.3.74
-        version: 0.3.74(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33)
+        specifier: 0.3.82
+        version: 0.3.82(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33)
       '@flanksource/page-runtime':
         specifier: 0.1.0
-        version: 0.1.0(@flanksource/clicky-ui@0.3.74(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
+        version: 0.1.0(@flanksource/clicky-ui@0.3.82(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)
       '@flanksource/page-runtime-build':
         specifier: https://pkg.pr.new/flanksource/clicky-ui/@flanksource/page-runtime-build@039d3ed
         version: https://pkg.pr.new/flanksource/clicky-ui/@flanksource/page-runtime-build@039d3ed
@@ -607,8 +607,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@flanksource/clicky-ui@0.3.74':
-    resolution: {integrity: sha512-YhL0gjkOco/b0s7X3n7NmjdJeHnUvlKNlbPmMNrsbGWPGheIQEOn+KjU7N0+Qi1P4h9mU7FrETJP5Vh9Omb00Q==}
+  '@flanksource/clicky-ui@0.3.82':
+    resolution: {integrity: sha512-aVUcRl3GNt1sFECcGW24qBTJUr9c6LSZGPBCNeCkFR8seVwPPLFwj0y3bmoie50J43p5n/yaBc1HiPRiFywNqg==}
     peerDependencies:
       '@ai-sdk/react': ^3.0.0
       '@mdxeditor/editor': ^4.0.4
@@ -4712,7 +4712,7 @@ snapshots:
 
   '@exodus/bytes@1.15.1': {}
 
-  '@flanksource/clicky-ui@0.3.74(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33)':
+  '@flanksource/clicky-ui@0.3.82(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33)':
     dependencies:
       '@codemirror/autocomplete': 6.20.3
       '@codemirror/commands': 6.10.4
@@ -4774,9 +4774,9 @@ snapshots:
       es-module-lexer: 3.0.5
       rolldown: 1.2.18
 
-  '@flanksource/page-runtime@0.1.0(@flanksource/clicky-ui@0.3.74(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)':
+  '@flanksource/page-runtime@0.1.0(@flanksource/clicky-ui@0.3.82(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@8.1.1)':
     dependencies:
-      '@flanksource/clicky-ui': 0.3.74(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33)
+      '@flanksource/clicky-ui': 0.3.82(@babel/core@7.29.6(supports-color@8.1.1))(@babel/template@7.28.6)(@shikijs/langs@1.29.2)(@shikijs/themes@1.29.2)(@tanstack/react-query@5.101.4(react@18.3.1))(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(marked@15.0.12)(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(recharts@3.9.2(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react-is@17.0.2)(react@18.3.1)(redux@5.0.1))(shiki@1.29.2)(tailwindcss@4.3.0)(yjs@13.6.33)
       '@mdx-js/mdx': 3.1.1(supports-color@8.1.1)
       autoprefixer: 10.5.0(postcss@8.5.33)
       bippy: 0.6.1(react@18.3.1)

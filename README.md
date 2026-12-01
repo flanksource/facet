@@ -617,6 +617,20 @@ Compilation state lives separately under `compilations/`. Facet creates no proje
 
 `facet doctor` reports the shipped runtime, native tools and cache location. Missing runtime assets fail with a reinstall instruction; rendering errors never trigger a speculative dependency reinstall. See [runtime packaging and cache behavior](docs/runtimes.md) for build and verification commands.
 
+### `facet runtime install [source]`
+
+Register a runtime in the shared cache so Facet and Gavel can select it by name. The Facet and Clicky UI names use the precompiled libraries shipped with the CLI.
+
+```bash
+facet runtime install facet
+facet runtime install clicky-ui
+facet runtime list --selectors
+facet html MyDatasheet.tsx --runtime facet --inline -o out.html
+gavel edit MyDatasheet.tsx --facet-runtime clicky-ui
+```
+
+Pass a folder produced by `facet runtime build` to install a local runtime. Add `--link` to hard-link its files when the folder and cache share a filesystem. See [local runtime installation](docs/runtimes.md#register-a-local-runtime).
+
 ### `facet html <template>`
 
 Generate HTML from a React template.

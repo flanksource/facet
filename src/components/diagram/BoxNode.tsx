@@ -309,6 +309,18 @@ export default function BoxNode({
       data-box-style={variant}
     >
       {variant === 'stacked' && <span aria-hidden="true" data-node-stack className="absolute inset-0 -z-10 translate-x-1 translate-y-1 rounded-md" style={{ backgroundColor: p.surface, boxShadow: `0 0 0 1px ${p.border}` }} />}
+      {variant === 'accent' ? (
+        <>
+          <div className="flex items-start gap-2" style={{ padding: tokens.header }}>
+            {icon}
+            <div className="min-w-0 text-left">
+              <div className="font-bold" style={{ fontSize: tokens.title, fontFamily: fonts?.heading }}><EditableText prop="title">{title}</EditableText></div>
+              {description != null && <div {...editableText('description', description)} className="leading-snug" style={{ fontSize: tokens.detail, color: p.muted }}>{description}</div>}
+            </div>
+          </div>
+          {children != null && <div className={bodyClassName} style={{ padding: tokens.body }}>{children}</div>}
+        </>
+      ) : <>
       <div
         className={[
           'font-bold',
@@ -330,6 +342,7 @@ export default function BoxNode({
           {children}
         </div>
       )}
+      </>}
       {footer != null && <div {...editableText('footer', footer)} className="mx-2 border-t py-1 text-[9px]" style={{ borderColor: p.border, fontFamily: fonts?.mono }}>{footer}</div>}
     </div>
   );

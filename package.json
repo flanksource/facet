@@ -88,7 +88,7 @@
     }
   },
   "peerDependencies": {
-    "@flanksource/clicky-ui": "0.3.74",
+    "@flanksource/clicky-ui": "0.3.82",
     "@flanksource/page-runtime": "^0.1.0",
     "@tanstack/react-query": "^5.66.8",
     "jotai": "^2.20.1",
@@ -143,7 +143,7 @@
     "yaml": "^2.8.3"
   },
   "devDependencies": {
-    "@flanksource/clicky-ui": "0.3.74",
+    "@flanksource/clicky-ui": "0.3.82",
     "@flanksource/page-runtime": "0.1.0",
     "@flanksource/page-runtime-build": "https://pkg.pr.new/flanksource/clicky-ui/@flanksource/page-runtime-build@039d3ed",
     "@mdx-js/rollup": "^3.0.0",

@@ -31,6 +31,18 @@ facet html Report.tsx --clear-cache --output report.html
 
 ## Named runtimes
 
+Register the runtime shipped with the CLI under the Facet or Clicky UI package version. Both names use the same precompiled Facet and Clicky UI libraries. For example, use `facet` when rendering reports and `clicky-ui` for a Gavel editor session.
+
+```sh
+facet runtime install facet
+facet runtime install clicky-ui
+facet runtime list --selectors
+facet html Report.tsx --runtime facet --inline -o report.html
+gavel edit Report.tsx --facet-runtime clicky-ui
+```
+
+`facet runtime install` defaults to `facet`. The command uses the CLI's bundled or optional platform package and prints the registered runtime folder. It does not invoke a package manager or download a different library version. Use `name@version` from the list to pin a specific installed version.
+
 Build a named runtime from a project’s `package.json`. The project inherits the shipped Facet runtime, which in turn inherits Clicky UI. Facet keeps the inherited version of any package the project also declares and builds indexes only for new exports. If the source is a Facet or Clicky UI checkout, build that library’s artifacts first. The runtime version defaults to the project version. The build prints a folder you can also select directly or copy to another machine with the same platform and Node ABI.
 
 ```sh
@@ -42,11 +54,23 @@ gavel edit Report.tsx --facet-runtime facet@1.2.0
 facet runtime delete facet@1.2.0
 ```
 
-`facet runtime list` shows each `name@version` selector, the last successful build time in UTC, and the project’s Git commit and clean or dirty state at build time. Git state is unknown for older builds and builds outside a Git repository. Use `--selectors` for one copyable selector per line or `--json` for structured metadata including the runtime path and full commit when available. An empty list shows a build hint on stderr, or emits `[]` with `--json`. Runtime builds show completed stages, pnpm package counts, and browser file verification on stderr, with color on supported terminals. The published runtime folder goes to stdout.
+### Register a local runtime
 
-A bare name selects the last successful build for that name. To select a built directory use an absolute path or a relative path such as `./report-runtime`. `--runtime` is available on the local HTML, PNG, PDF, DOCX, and PPTX commands. The templates and their data are still processed on every render. Adding a runtime dependency requires an explicit rebuild, and `--clear-cache` refreshes the template compilation for the selected build.
+Use the folder printed by `facet runtime build` or a copy of that folder from a compatible machine. The folder contains `facet-runtime.json`, which supplies the runtime's name and version. Both installation modes register those values in the shared cache and print the new directory.
 
-An explicit build replaces the same `name@version` for future invocations while active renders and editor sessions retain their build. Delete accepts a cached name or `name@version` and reports if that version is still in use.
+```sh
+facet runtime install ./report-runtime
+facet runtime install ./report-runtime --link
+facet html Report.tsx --runtime ./report-runtime --inline -o report.html
+```
+
+Use the first command to copy the runtime or `--link` to share its built files when the folder and cache are on the same filesystem. Treat hard-linked files as immutable. The registered runtime remains usable if you remove the original folder. The last command selects the folder directly without registering it.
+
+`facet runtime list` shows each `name@version` selector, the time it was built or installed in UTC, and the source project’s Git commit and clean or dirty state when available. Use `--selectors` for one copyable selector per line or `--json` for structured metadata including the runtime path and full commit when available. An empty list shows install and build hints on stderr, or emits `[]` with `--json`. Runtime builds show completed stages, pnpm package counts, and browser file verification on stderr, with color on supported terminals. The published runtime folder goes to stdout.
+
+A bare name selects the most recently registered build for that name. To select a built directory use an absolute path or a relative path such as `./report-runtime`. `--runtime` is available on the local HTML, PNG, PDF, DOCX, and PPTX commands. The templates and their data are still processed on every render. Adding a runtime dependency requires an explicit rebuild, and `--clear-cache` refreshes the template compilation for the selected build.
+
+Building or installing replaces the same `name@version` for future invocations while active renders and editor sessions retain their build. Delete accepts a cached name or `name@version` and reports if that version is still in use.
 
 Source, data and package description/script edits do not reinstall dependencies. Dependency or override changes select a different environment. Local library source and built-module edits invalidate compilation independently. `--clear-cache` publishes a new custom environment generation while preserving old generations for active readers. Clearing a default render only invalidates compilation.
 

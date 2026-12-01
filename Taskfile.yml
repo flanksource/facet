@@ -103,6 +103,8 @@ tasks:
     internal: true
     dir: "{{.CLI_NPM_PACKAGE_DIR}}"
     cmds:
+      # npm link symlinks the folder without installing its dependencies, which the bundled CLI resolves at runtime.
+      - npm install --omit=dev --no-package-lock
       - npm link
 
   storybook:

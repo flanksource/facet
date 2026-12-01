@@ -163,6 +163,7 @@ cli/cli
 cli/src/version-generated.ts
 cmd/facet/facet-cli.tar.gz
 facet
+!vocabularies/facet/
 hack/
 *.png
 .claude/
