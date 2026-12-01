@@ -4,9 +4,8 @@ import SyntaxHighlighter from './SyntaxHighlighter';
 
 const render = (code: string, language: string) => renderToStaticMarkup(<SyntaxHighlighter code={code} language={language} />);
 
-// What a browser would show: tags dropped, entities decoded.
-const entities: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&amp;': '&' };
-const visibleText = (html: string) => html.replace(/<[^>]*>|&(?:lt|gt|quot|#39|amp);/g, (match) => entities[match] ?? '');
+// What a browser would show: parsed as HTML, text content only.
+const visibleText = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent;
 
 describe('SyntaxHighlighter', () => {
   it.each([

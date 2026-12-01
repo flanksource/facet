@@ -286,7 +286,7 @@ const SHELL_SUBCOMMAND_HOSTS = words(`
 
 // Comment | `$ ` prompt | string | flag | parameter | operator | NAME=value | word.
 // A `#` only starts a comment, and a `-` only a flag, at the start of a line or after whitespace.
-const SHELL_TOKEN = /((?<![^\s;|&()<>])#[^\n]*)|(^\$ )|("(?:[^"\\]|\\[\s\S])*(?:"|$)|'[^']*(?:'|$))|((?<![^\s])--?[A-Za-z][\w-]*)|(\$\{[^}\n]*\}?|\$(?:[A-Za-z_]\w*|[0-9?#@*!$-]))|(\$\(|\|\||&&|\d*>>?(?:&\d+)?|[|;&()<])|(?<![\w-])([A-Za-z_]\w*)=("(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s;|&()]*)|([\w./~][\w./~-]*)/gm;
+const SHELL_TOKEN = /((?<![^\s;|&()<>])#[^\n]*)|(^\$ )|("(?:[^"\\]|\\[\s\S])*(?:"|$)|'[^']*(?:'|$))|((?<![^\s])--?[A-Za-z][\w-]*)|(\$\{[^}\n]*\}?|\$(?:[A-Za-z_]\w*|[0-9?#@*!$-]))|(\$\(|\|\||&&|\d{0,2}>>?(?:&\d{1,2})?|[|;&()<])|(?<![\w-])([A-Za-z_]\w*)=("(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s;|&()]*)|([\w./~][\w./~-]*)/gm;
 /** Operators after which the next word is a new command. */
 const SHELL_COMMAND_SEPARATOR = /^(?:\$\(|\|\|?|&&?|;|\()$/;
 
