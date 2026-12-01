@@ -151,8 +151,10 @@ export async function prepareBrowserPackages(options: { root: string; extras: st
       const path = result[id]?.path ?? (id === catalogId ? catalogPath : `browser-packages/${createHash('sha256').update(id).digest('hex')}`);
       const destination = join(root, path);
       for (const [file, integrity] of subset) {
-        const data = readFileSync(explicitFiles.get(`${id}/${file}`) ?? join(source, file));
-        if (`sha384-${createHash('sha384').update(data).digest('base64')}` !== integrity) throw new Error(`Browser runtime integrity mismatch for ${id}/${file}`);
+        const read = explicitFiles.get(`${id}/${file}`) ?? join(source, file);
+        const data = readFileSync(read);
+        const actual = `sha384-${createHash('sha384').update(data).digest('base64')}`;
+        if (actual !== integrity) throw new Error(`Browser runtime integrity mismatch for ${id}/${file}: ${read} is ${actual}, the runtime fragment expects ${integrity}`);
         const output = join(destination, file);
         if (!existsSync(output)) {
           mkdirSync(dirname(output), { recursive: true });

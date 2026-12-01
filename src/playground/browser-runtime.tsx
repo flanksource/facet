@@ -363,6 +363,8 @@ export function createBrowserPreview() {
     const dataChanged = dataKey !== current.dataKey;
     const previousFiles = current.open.files;
     current.options = options;
+    // A host that hands the live session to a new caller (another file's view) needs its bridge too.
+    if (current.bridge && !fresh) options.onBridge?.(current.bridge);
     current.open = open;
     current.error.hidden = true;
     current.failed = false;
