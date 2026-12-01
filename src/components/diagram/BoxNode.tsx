@@ -274,7 +274,7 @@ export default function BoxNode({
   const containerStyle: React.CSSProperties = {
     minWidth, fontFamily: fonts?.body,
     ...(!header ? {
-      borderColor: variant === 'card' || variant === 'ghost' ? p.panelBorder : borderColor ?? p.border,
+      borderColor: variant === 'card' || variant === 'ghost' || variant === 'accent' ? p.panelBorder : borderColor ?? p.border,
       backgroundColor: dark ? p.dark : variant === 'ghost' || variant === 'borderless' ? 'transparent' : variant === 'tinted' || variant === 'tile' ? bodyColor ?? p.tint : p.surface,
       color: dark ? p.onDark : p.text,
       ...(variant === 'accent' ? { borderLeftColor: headerColor ?? p.accent } : {}),

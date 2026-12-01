@@ -7,7 +7,7 @@ export type BoxStyle = typeof BOX_STYLES[number];
 
 export const CONTAINER_STYLES = [
   'zone', 'boundary', 'binding', 'region', 'header', 'panel',
-  'frame', 'exception', 'lane', 'column', 'card-group',
+  'frame', 'exception', 'lane', 'column', 'card-group', 'accent',
 ] as const;
 
 export type ContainerStyle = typeof CONTAINER_STYLES[number];
@@ -52,7 +52,7 @@ export const BOX_CLASSES: Record<BoxStyle, string> = {
   'chip-dark': 'rounded-lg border',
   pill: 'rounded-full border',
   tile: 'aspect-square flex flex-col items-center justify-center rounded-sm',
-  accent: 'rounded-r-md border border-l-4',
+  accent: 'rounded-md border border-l-[6px]',
   borderless: 'border-0',
   ghost: 'rounded-md border border-dashed opacity-60',
 };
@@ -69,4 +69,5 @@ export const CONTAINER_CLASSES: Record<ContainerStyle, string> = {
   lane: 'rounded-md border border-solid',
   column: 'min-h-32 rounded-md border border-dashed',
   'card-group': 'rounded-md border-0',
+  accent: 'rounded-md border border-solid border-l-[6px]',
 };

@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import BoxNode from './BoxNode';
 import ContainerNode from './ContainerNode';
-import { BOX_STYLES, CONTAINER_STYLES } from './nodeStyles';
+import { BOX_STYLES, CONTAINER_STYLES, DEFAULT_NODE_PALETTE } from './nodeStyles';
 
 function dom(element: ReactElement) {
   const root = document.createElement('div');
@@ -48,6 +48,32 @@ describe('diagram vocabulary nodes', () => {
     const root = dom(<ContainerNode id="region" variant="region"><ContainerNode id="subnet" variant="binding" /></ContainerNode>);
     expect(root.querySelector('#region')?.classList.contains('border-dashed')).toBe(true);
     expect(root.querySelector('#region #subnet')?.classList.contains('border-solid')).toBe(true);
+  });
+
+  it('accent box matches the accent container: neutral edge, rounded corners and a 6px accent stripe', () => {
+    const palette = { ...DEFAULT_NODE_PALETTE, accent: '#1d4ed8', border: '#3b82f6', panelBorder: '#cbd5e1' };
+    const node = dom(<BoxNode id="broker" variant="accent" title="Connection broker" palette={palette} />).querySelector<HTMLElement>('#broker');
+    expect({ classes: node?.className.split(' ').filter((c) => /^(rounded|border-l)/.test(c)), background: node?.style.backgroundColor, top: node?.style.borderTopColor, left: node?.style.borderLeftColor })
+      .toEqual({ classes: ['rounded-md', 'border-l-[6px]'], background: 'rgb(255, 255, 255)', top: 'rgb(203, 213, 225)', left: 'rgb(29, 78, 216)' });
+  });
+
+  it('accent box sets the icon left of a left-aligned title and description, children below', () => {
+    const root = dom(<BoxNode id="broker" variant="accent" title="Connection broker" icon={<svg data-icon />}
+      description="destination policy"><span id="extra">metrics</span></BoxNode>);
+    const row = root.querySelector('#broker > div');
+    expect({
+      rowClasses: row?.className, icon: row?.firstElementChild?.hasAttribute('data-icon'),
+      stacked: row?.lastElementChild?.textContent, centred: root.querySelector('#broker .justify-center') != null,
+      childrenOutsideRow: row?.contains(root.querySelector('#extra')),
+    }).toEqual({ rowClasses: 'flex items-start gap-2', icon: true, stacked: 'Connection brokerdestination policy', centred: false, childrenOutsideRow: false });
+  });
+
+  it('accent draws a white card with a neutral edge and an accent stripe on the left', () => {
+    const palette = { ...DEFAULT_NODE_PALETTE, accent: '#1d4ed8', panelBorder: '#cbd5e1' };
+    const style = dom(<ContainerNode id="broker" variant="accent" title="Connection broker" palette={palette} />)
+      .querySelector<HTMLElement>('#broker')?.style;
+    expect({ background: style?.backgroundColor, top: style?.borderTopColor, right: style?.borderRightColor, left: style?.borderLeftColor })
+      .toEqual({ background: 'rgb(255, 255, 255)', top: 'rgb(203, 213, 225)', right: 'rgb(203, 213, 225)', left: 'rgb(29, 78, 216)' });
   });
 
   it('distinguishes tinted nodes from grouping fills and keeps boundaries transparent', () => {
