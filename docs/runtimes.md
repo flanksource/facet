@@ -56,17 +56,41 @@ facet runtime delete facet@1.2.0
 
 ### Register a local runtime
 
-Use the folder printed by `facet runtime build` or a copy of that folder from a compatible machine. The folder contains `facet-runtime.json`, which supplies the runtime's name and version. Both installation modes register those values in the shared cache and print the new directory.
+Use the folder printed by `facet runtime build` or a copy of that folder from a compatible machine. The folder contains `facet-runtime.json`, which supplies the runtime's name and version. Installing registers those values in the shared cache and prints the new directory.
 
 ```sh
 facet runtime install ./report-runtime
-facet runtime install ./report-runtime --link
 facet html Report.tsx --runtime ./report-runtime --inline -o report.html
 ```
 
-Use the first command to copy the runtime or `--link` to share its built files when the folder and cache are on the same filesystem. Treat hard-linked files as immutable. The registered runtime remains usable if you remove the original folder. The last command selects the folder directly without registering it.
+The first command copies the runtime, so the registered runtime remains usable if you remove the original folder. The second command selects the folder directly without registering it.
 
-`facet runtime list` shows each `name@version` selector, the time it was built or installed in UTC, and the source project’s Git commit and clean or dirty state when available. Use `--selectors` for one copyable selector per line or `--json` for structured metadata including the runtime path and full commit when available. An empty list shows install and build hints on stderr, or emits `[]` with `--json`. Runtime builds show completed stages, pnpm package counts, and browser file verification on stderr, with color on supported terminals. The published runtime folder goes to stdout.
+### Register a linked checkout
+
+`--link` registers a Facet checkout as a linked runtime that behaves like a pnpm workspace link. Previews load Facet and the Clicky UI checkout linked at `node_modules/@flanksource/clicky-ui` straight from their source, compiled in the browser by the page-runtime developer library links, so source edits need no rebuild. The source must be a Facet checkout with Clicky UI and page-runtime checkouts linked into its `node_modules`; the shipped `facet` and `clicky-ui` names cannot be linked.
+
+Build both libraries and generate the Clicky UI icons first. The command fails with the exact command to run when an artifact is missing.
+
+```sh
+pnpm --dir ~/src/clicky-ui/packages/ui run build:artifacts
+pnpm --dir ~/src/facet run build:artifacts
+facet runtime install ~/src/facet --link
+```
+
+Installing builds the Clicky UI link, then the Facet link on top of Clicky UI's runtime fragment, writing `dist/runtime/link.json` in each checkout. Link entries are derived from each `package.json` `exports` map: every browser JavaScript export under `dist` is mapped to the same path under `src`. Exports without source, such as generated style bundles, stay on the checkout's `dist` and are reported on stderr. Clicky UI's `__CLICKY_COMMIT__`, `__CLICKY_TAG__`, `__CLICKY_DATE__` and `__CLICKY_DIRTY__` constants come from its Git checkout.
+
+The runtime is named `<package>-link` (`facet-link`) at the checkout's package version and snapshots the shipped runtime's browser packages, so third-party dependencies and a published fallback remain available. Its `facet-runtime.json` records the linked checkouts, base library first:
+
+```json
+"links": [
+  { "id": "clicky-ui", "library": "@flanksource/clicky-ui", "checkout": "/abs/path/clicky-ui/packages/ui", "build": "dist/runtime/link.json" },
+  { "id": "facet", "library": "@flanksource/facet", "checkout": "/abs/path/facet", "build": "dist/runtime/link.json" }
+]
+```
+
+`checkout` is an absolute real path and `build` is relative to it. Rerun `facet runtime install <checkout> --link` when an edit adds imports, changes exports or changes dependencies; edits within the existing import graph need no rebuild.
+
+`facet runtime list` shows each `name@version` selector, the time it was built or installed in UTC, and the source project’s Git commit and clean or dirty state when available. Linked runtimes add one `link` line per checkout. Use `--selectors` for one copyable selector per line or `--json` for structured metadata including the runtime path, full commit and `links` when available. An empty list shows install and build hints on stderr, or emits `[]` with `--json`. Runtime builds show completed stages, pnpm package counts, and browser file verification on stderr, with color on supported terminals. The published runtime folder goes to stdout.
 
 A bare name selects the most recently registered build for that name. To select a built directory use an absolute path or a relative path such as `./report-runtime`. `--runtime` is available on the local HTML, PNG, PDF, DOCX, and PPTX commands. The templates and their data are still processed on every render. Adding a runtime dependency requires an explicit rebuild, and `--clear-cache` refreshes the template compilation for the selected build.
 

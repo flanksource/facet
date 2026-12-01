@@ -75,6 +75,12 @@
   .prose tbody td:first-child:not(:where([class~='not-prose'], [class~='not-prose'] *)) {
     padding-left: 1.5mm;
   }
+
+  /* Inline code is already marked by the `code` pill; the typography plugin's literal backticks would repeat it. */
+  .prose code:not(:where([class~='not-prose'], [class~='not-prose'] *))::before,
+  .prose code:not(:where([class~='not-prose'], [class~='not-prose'] *))::after {
+    content: none;
+  }
 }
 
 @media print {

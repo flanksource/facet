@@ -8,6 +8,8 @@ import {
 import type {
   FrameMessage,
   JsonValue,
+  PageLock,
+  RuntimeError,
   SourceProvider,
 } from "@flanksource/page-runtime/schema";
 import { browserPageFiles } from "./browser-page";
@@ -32,6 +34,11 @@ export interface RenderOptions {
   files?: Record<string, string>;
   onMessage?: (message: FrameMessage) => void;
   sourceProvider?: SourceProvider;
+  /**
+   * A lock the host composed for this page, such as one overriding published
+   * libraries with developer links. Changing it re-opens the page.
+   */
+  lock?: PageLock;
   onBridge?: (bridge: PageBridge | null) => void;
   /**
    * Receives the ready preview's exports, and null when they go stale. When
@@ -49,6 +56,41 @@ export interface BrowserExports {
   print?: () => void;
 }
 
+/** A 1-based position in one of the previewed page's files, relative to the preview root. */
+export interface PageLocation {
+  file: string;
+  line?: number;
+  column?: number;
+}
+
+/** A page runtime failure; `location` is set when it happened in the page's own files. */
+export class BrowserRuntimeError extends Error {
+  readonly phase: RuntimeError["phase"];
+  readonly location: PageLocation | undefined;
+  constructor(options: { message: string; phase: RuntimeError["phase"]; location?: PageLocation }) {
+    super(options.message);
+    this.name = "BrowserRuntimeError";
+    this.phase = options.phase;
+    this.location = options.location;
+  }
+}
+
+/**
+ * The runtime failure `error` with the page directory's module URLs
+ * (`/src/<directory>/<file>?page=…`) shown as preview-root-relative paths.
+ */
+export function pageRuntimeError(error: RuntimeError, pageDirectory: string): BrowserRuntimeError {
+  const local = (text: string) => text.replace(new RegExp(`(?:/src/)?${pageDirectory}/([^\\s?:]+)(?:\\?[^\\s:]*)?`, "g"), "$1");
+  const file = local(error.file);
+  const at = `${file}${error.line ? `:${error.line}` : ""}${error.column ? `:${error.column}` : ""}`;
+  const message = local(error.message);
+  return new BrowserRuntimeError({
+    message: message.startsWith(`${file}:`) ? `${error.phase}: ${message}` : `${at}: ${error.phase}: ${message}`,
+    phase: error.phase,
+    ...(file !== error.file ? { location: { file, ...(error.line ? { line: error.line } : {}), ...(error.column ? { column: error.column } : {}) } } : {}),
+  });
+}
+
 interface Session {
   root: Root;
   options: RenderOptions;
@@ -62,7 +104,7 @@ interface Session {
   closed: boolean;
   htmlUrl?: string;
   dataKey: string;
-  dependenciesKey: string;
+  openKey: string;
   sourceKey: string;
   waiter?: {
     resolve: () => void;
@@ -136,12 +178,7 @@ export function createBrowserPreview() {
       if (message.type === "activity" && message.styles)
         current.options.onStyles?.(message.styles);
       if (message.type === "error") {
-        failure(
-          current,
-          new Error(
-            `${message.error.file}${message.error.line ? ":" + message.error.line : ""}${message.error.column ? ":" + message.error.column : ""}: ${message.error.phase}: ${message.error.message}`,
-          ),
-        );
+        failure(current, pageRuntimeError(message.error, pageDirectory));
         return;
       }
       if (message.type !== "status") return;
@@ -202,7 +239,7 @@ export function createBrowserPreview() {
       failed: false,
       closed: false,
       dataKey: "",
-      dependenciesKey: "",
+      openKey: "",
       sourceKey: "",
     };
   }
@@ -290,6 +327,7 @@ export function createBrowserPreview() {
       ...(options.sourceProvider
         ? { sourceProvider: options.sourceProvider }
         : {}),
+      ...(options.lock ? { lock: options.lock } : {}),
     };
     let previous: Session | undefined;
     let staging: HTMLElement | undefined;
@@ -312,10 +350,9 @@ export function createBrowserPreview() {
     const navigate = fresh || current.open.page !== open.page;
     const dataKey = JSON.stringify(options.data),
       sourceKey = JSON.stringify(files),
-      dependenciesKey = JSON.stringify(options.dependencies);
+      openKey = JSON.stringify([options.dependencies, options.lock ?? null]);
     const reopen =
-      (current.failed && !current.sourceKey) ||
-      dependenciesKey !== current.dependenciesKey;
+      (current.failed && !current.sourceKey) || openKey !== current.openKey;
     const sourcesChanged = sourceKey !== current.sourceKey || current.failed;
     const dataChanged = dataKey !== current.dataKey;
     const previousFiles = current.open.files;
@@ -361,7 +398,7 @@ export function createBrowserPreview() {
       }
       current.dataKey = dataKey;
       current.sourceKey = sourceKey;
-      current.dependenciesKey = dependenciesKey;
+      current.openKey = openKey;
       await showActions(current);
       if (previous && staging) {
         previous.closed = true;

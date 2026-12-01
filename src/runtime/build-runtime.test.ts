@@ -29,9 +29,15 @@ describe('Facet runtime build hook', () => {
     expect(mocks.build).not.toHaveBeenCalled();
   });
 
-  it('calls the compiled shared builder with the installed base and facet root', async () => {
+  it('calls the compiled shared builder with the installed base, facet root and the @facet page aliases', async () => {
     await import(script);
-    expect(mocks.build).toHaveBeenCalledWith({ libraryDir, outDir: fileURLToPath(new URL('../../dist/runtime/', import.meta.url)), base });
+    expect(mocks.build).toHaveBeenCalledWith({
+      libraryDir,
+      outDir: fileURLToPath(new URL('../../dist/runtime/', import.meta.url)),
+      base,
+      exclude: ['@flanksource/facet/browser-preview'],
+      aliases: { '@facet': '@flanksource/facet', '@facet/core': '@flanksource/facet' },
+    });
   });
 
   it('propagates compiler errors', async () => {

@@ -629,7 +629,14 @@ facet html MyDatasheet.tsx --runtime facet --inline -o out.html
 gavel edit MyDatasheet.tsx --facet-runtime clicky-ui
 ```
 
-Pass a folder produced by `facet runtime build` to install a local runtime. Add `--link` to hard-link its files when the folder and cache share a filesystem. See [local runtime installation](docs/runtimes.md#register-a-local-runtime).
+Pass a folder produced by `facet runtime build` to install a local runtime. See [local runtime installation](docs/runtimes.md#register-a-local-runtime).
+
+Pass a Facet checkout with `--link` to register a linked runtime, `facet-link`, that loads Facet and its linked Clicky UI checkout straight from their source, like a pnpm workspace link. Source edits need no rebuild. See [linked runtimes](docs/runtimes.md#register-a-linked-checkout).
+
+```bash
+facet runtime install ~/src/facet --link
+facet runtime list
+```
 
 ### `facet html <template>`
 

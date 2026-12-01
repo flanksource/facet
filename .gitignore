@@ -214,3 +214,4 @@ examples/quickstart/node_modules
 !assets/brand/**/*.html
 *.docx
 /assets/brand/source/outline_text.py
+/.facet-local-build.lock

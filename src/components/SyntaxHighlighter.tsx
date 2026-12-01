@@ -110,7 +110,7 @@ function generateHighlightedCode(code: string, language: string, showLineNumbers
 
   const tokenized = isTokenizedLanguage(language);
   const source = language.toLowerCase() === 'json' ? formatJson(code) : code;
-  const lines = tokenized ? tokenLines(source, language) : source.split('\n');
+  const lines = tokenized ? tokenLines(source, language) : source.split('\n').map(escapeHtml);
   const lineNumberWidth = lines.length.toString().length;
 
   const styledCode = lines.map((line, idx) => {
@@ -119,9 +119,7 @@ function generateHighlightedCode(code: string, language: string, showLineNumbers
       ? `<span class="line-number" style="color: #858585; user-select: none; margin-right: 1.5rem; opacity: 0.6;">${lineNum}</span>`
       : '';
 
-    const styledLine = tokenized ? line : highlightSyntax(line, language);
-
-    return `<span class="line">${lineNumberHtml}${styledLine}</span>`;
+    return `<span class="line">${lineNumberHtml}${line}</span>`;
   }).join('\n');
 
   return `<pre class="shiki" style="background-color: #1e1e1e; color: #d4d4d4; padding: 1rem; border-radius: ${showLineNumbers ? '0' : '0.375rem'}; overflow-x: auto; margin: 0; border-bottom-left-radius: 0.375rem; border-bottom-right-radius: 0.375rem; font-family: ${MONO_FAMILY}; line-height: ${MONO_LEADING}; font-size: ${MONO_SIZE};"><code style="display: block;">${styledCode}</code></pre>`;
@@ -139,6 +137,9 @@ const TOKEN_STYLES: Record<CodeTokenKind, string> = {
   tag: 'color: #569cd6;',
   attribute: 'color: #9cdcfe;',
   meta: 'color: #c586c0;',
+  function: 'color: #dcdcaa;',
+  variable: 'color: #4fc1ff;',
+  type: 'color: #4ec9b0;',
 };
 
 /**
@@ -157,57 +158,6 @@ function tokenLines(code: string, language: string): string[] {
     });
   }
   return lines;
-}
-
-/**
- * Basic syntax highlighting for common languages
- * Using VS Code Dark+ theme colors
- */
-function highlightSyntax(line: string, language: string): string {
-  let highlighted = escapeHtml(line);
-
-  if (language === 'bash' || language === 'sh' || language === 'shell') {
-    // Bash highlighting with enhanced dark theme
-    highlighted = highlighted
-      // Comments (green italic)
-      .replace(/^(\s*#.*)$/g, '<span style="color: #6a9955; font-style: italic;">$1</span>')
-      // Prompt (bright blue)
-      .replace(/^\$\s/g, '<span style="color: #4fc1ff; font-weight: bold;">$ </span>')
-      // Common commands (yellow)
-      .replace(/\b(npm|node|helm|kubectl|git|docker|cd|ls|mkdir|cp|mv|rm|cat|echo|grep|find|curl|wget)\b/g, '<span style="color: #dcdcaa;">$1</span>')
-      // Sub-commands and actions (cyan)
-      .replace(/\b(install|build|run|add|apply|status|push|pull|clone|commit|port-forward)\b/g, '<span style="color: #4fc1ff;">$1</span>')
-      // Strings (orange)
-      .replace(/(&quot;[^&]*&quot;|&#39;[^&]*&#39;)/g, '<span style="color: #ce9178;">$1</span>')
-      // Flags (light blue)
-      .replace(/--[\w-]+/g, '<span style="color: #9cdcfe;">$&</span>')
-      // Short flags
-      .replace(/\s-[\w]/g, '<span style="color: #9cdcfe;">$&</span>');
-  } else if (language === 'sql') {
-    // SQL highlighting with enhanced dark theme
-    highlighted = highlighted
-      // SQL keywords (blue)
-      .replace(/\b(CREATE|SELECT|INSERT|UPDATE|DELETE|FROM|WHERE|JOIN|ON|AND|OR|GROUP BY|ORDER BY|GRANT|REVOKE|DROP|USER|TABLE|SCHEMA|ALL|IN|WITH|PASSWORD|USAGE|SCHEDULE|CRON)\b/gi, '<span style="color: #569cd6; font-weight: bold;">$1</span>')
-      // Functions (yellow)
-      .replace(/\b([a-z_]+)\s*\(/gi, '<span style="color: #dcdcaa;">$1</span>(')
-      // Strings (orange)
-      .replace(/(&quot;[^&]*&quot;|&#39;[^&]*&#39;)/g, '<span style="color: #ce9178;">$1</span>')
-      // Dollar-quoted strings (orange)
-      .replace(/\$\$([^$]*)\$\$/g, '<span style="color: #ce9178;">$$$$1$$$$</span>')
-      // Comments (green italic)
-      .replace(/--.*$/g, '<span style="color: #6a9955; font-style: italic;">$&</span>')
-      // Numbers (light green)
-      .replace(/\b(\d+)\b/g, '<span style="color: #b5cea8;">$1</span>')
-      // Identifiers (cyan)
-      .replace(/\b([a-z_][a-z0-9_]*)\b(?!\s*\()/gi, function(match) {
-        // Don't highlight SQL keywords again
-        const keywords = ['create', 'select', 'insert', 'update', 'delete', 'from', 'where', 'join', 'on', 'and', 'or', 'grant', 'revoke', 'drop', 'user', 'table', 'schema', 'all', 'in', 'with', 'password', 'usage', 'schedule', 'cron'];
-        if (keywords.includes(match.toLowerCase())) return match;
-        return `<span style="color: #4fc1ff;">${match}</span>`;
-      });
-  }
-
-  return highlighted;
 }
 
 /**
