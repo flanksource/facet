@@ -31,15 +31,16 @@ export async function installRuntimePeers(root: string, manifest: Record<string,
   await installModules(root, { progress: progress.output });
 }
 
-async function installRuntimePins(options: BuildOptions & { name: string; pins: Record<string, string> }): Promise<string | undefined> {
-  const { root, name, pins, npmrc, progress } = options;
+async function installRuntimePins(options: BuildOptions & { name: string; pins: Record<string, string>; overrides: Record<string, string> }): Promise<string | undefined> {
+  const { root, name, pins, overrides, npmrc, progress } = options;
   if (!Object.keys(pins).length) return undefined;
   const directory = join(root, '.runtime-pins', name);
   mkdirSync(directory, { recursive: true });
   const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const react = JSON.parse(readFileSync(join(root, 'node_modules/react/package.json'), 'utf8')).version;
   const reactDOM = JSON.parse(readFileSync(join(root, 'node_modules/react-dom/package.json'), 'utf8')).version;
-  writeFileSync(join(directory, 'package.json'), JSON.stringify({ private: true, packageManager, dependencies: { react, 'react-dom': reactDOM, ...pins } }));
+  // `parent@version>child` overrides hold every import below the pins to the fragment's version: a pinned `language` must import the pinned `view`, not the newest one.
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({ private: true, packageManager, dependencies: { react, 'react-dom': reactDOM, ...pins }, pnpm: { overrides } }));
   const config = join(directory, '.npmrc');
   writeFileSync(config, npmrc, { mode: 0o600 });
   try {
@@ -61,8 +62,8 @@ export async function buildRuntimeBase(options: BuildOptions & { extras?: string
   const supplemental = [];
   for (const [library, name] of [[clicky, 'clicky-ui'], [facet, 'facet']] as const) {
     progress.detail(`Discovering ${library} exports`);
-    const pins = api.runtimeExportPins({ root, library, inherited: versions });
-    const pinnedRoot = await installRuntimePins({ ...options, name, pins });
+    const { pins, overrides } = api.runtimeExportPins({ root, library, inherited: versions });
+    const pinnedRoot = await installRuntimePins({ ...options, name, pins, overrides });
     const discovered = api.discoverRuntimeExports({ root, library, pins, ...(pinnedRoot ? { pinnedRoot } : {}) });
     supplemental.push(await buildLayer({ root, api, name, discovered, versions, progress }));
   }

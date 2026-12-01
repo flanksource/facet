@@ -122,7 +122,12 @@ describe('named runtimes', () => {
     exported.close();
   });
 
-  it.each([false, true])('registers a local runtime independently of its source (--link=%s)', async (link) => {
+  it('rejects --link for a runtime folder because it only registers Facet checkouts', async () => {
+    const original = await publish();
+    await expect(runtimeCommand('install', original.root, '--link')).rejects.toThrow('--link requires a Facet checkout');
+  });
+
+  it('registers a local runtime as a copy independent of its source', async () => {
     const original = await publish();
     const folder = join(cache, 'exported');
     cpSync(original.root, folder, { recursive: true });
@@ -130,9 +135,9 @@ describe('named runtimes', () => {
     mkdirSync(join(folder, '.leases'));
     symlinkSync('marker', join(folder, 'entry'));
     const sourceManifest = readFileSync(join(folder, 'facet-runtime.json'), 'utf8');
-    const { stdout } = await runtimeCommand('install', folder, ...(link ? ['--link'] : []));
+    const { stdout } = await runtimeCommand('install', folder);
     const installed = stdout.trim();
-    expect(statSync(join(installed, 'marker')).ino === statSync(join(folder, 'marker')).ino).toBe(link);
+    expect(statSync(join(installed, 'marker')).ino).not.toBe(statSync(join(folder, 'marker')).ino);
     expect(readFileSync(join(folder, 'facet-runtime.json'), 'utf8')).toBe(sourceManifest);
     expect(existsSync(join(installed, '.leases'))).toBe(false);
     rmSync(folder, { recursive: true });

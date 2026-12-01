@@ -41,11 +41,11 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     writeFileSync(join(project, 'package.json'), '{"dependencies":{"missing-runtime-example":"*"}}');
     const env = { ...process.env, FACET_DEV_ROOT: '', FACET_PACKAGE_PATH: join(project, 'absent'), FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
     const cli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env });
-    const linked = (await cli(['runtime', 'install', runtime.root, '--link'])).stdout.trim();
+    const installed = (await cli(['runtime', 'install', runtime.root])).stdout.trim();
     rmSync(runtime.root, { recursive: true });
     await expect(cli(['html', 'Missing.tsx', '--runtime', 'test-runtime', '--inline', '-o', join(root, 'missing.html')]))
       .rejects.toThrow('import missing-runtime-example is absent from Facet runtime test-runtime@demo');
-    for (const [index, selector] of ['test-runtime@demo', linked].entries()) {
+    for (const [index, selector] of ['test-runtime@demo', installed].entries()) {
       const output = join(root, `report-${index}.html`);
       await cli(['html', 'Page.tsx', '--runtime', selector, '--clear-cache', '--inline', '--output', output]);
       expect(readFileSync(output, 'utf8')).toContain('Runtime exports example');
