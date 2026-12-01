@@ -1,6 +1,6 @@
 # Runnable diagram examples
 
-Eight canonical diagram styles, each a standalone facet template. Every template's first line is `// @live`, so plain `facet html` renders it (arrows are measured in a headless browser and baked to SVG).
+Eleven canonical diagram styles, each a standalone facet template. Every template's first line is `// @live`, so plain `facet html` renders it (arrows are measured in a headless browser and baked to SVG).
 
 Each `*.png` next to a template is its checked-in reference render — read it to preview a layout style before committing to one. Rendered `*.html` is not checked in; regenerate it with the commands below.
 
@@ -23,6 +23,9 @@ facet html hub-and-spoke.tsx -o dist
 facet html swimlane-flow.tsx -o dist
 facet html topology-overview.tsx -o dist
 facet html architecture.tsx -o dist
+facet html layered-platform.tsx -o dist
+facet html protocol-bands.tsx -o dist
+facet html titled-canvas.tsx -o dist
 ```
 
 Or all at once: `pnpm run html` (see `package.json`). PDF: swap `html` for `pdf`.
@@ -47,6 +50,9 @@ The `package.json` here is load-bearing: it anchors facet's consumer root to thi
 | `swimlane-flow.tsx` | Swimlane Flow | Reusable `FlowDiagram`, actor lanes, numbered steps, compact one-bend connectors, and a highlighted outcome |
 | `topology-overview.tsx` | Topology Overview | Teams, nested component selectors/properties/checks/configuration, lookups, and linked health/configuration systems using `BoxNode`, `NodePill`, and structural `Arrow` connectors |
 | `architecture.tsx` | Layered Architecture | AI clients → MCP server → platform layers, Postgres/K8s CRD storage, and inbound/outbound integration groups, all using named `BoxNode` endpoints |
+| `layered-platform.tsx` | Layered Platform | Chevron inputs above a titled platform frame, capability tiers styled from one `TONES` map that also renders the legend, level dotted side connectors, and offset deployment branches |
+| `protocol-bands.tsx` | Protocol Bands | Shared column grid with subgrid panels, a cross-cutting gateway band, a backend bus, and per-lane up/down arrows |
+| `titled-canvas.tsx` | Titled Canvas | Eyebrow, title and subtitle above a focal-node canvas, with a legend of node and edge kinds |
 
 The topology and architecture examples recreate the corresponding `topology-overview.svg` and `architecture.svg` references from `website-migration/mission-control/specs/.claude/skills/flanksource-brand/assets/`. They retain the source vocabulary and connector directions while using Facet boxes and readable platform labels. Render their wide layouts with `facet png topology-overview.tsx architecture.tsx --viewport 1500x900 --autocrop -o dist`.
 

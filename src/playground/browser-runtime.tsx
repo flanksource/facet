@@ -319,6 +319,10 @@ export function createBrowserPreview() {
         code,
       ]),
     );
+    if (options.lock && options.lock.page !== source.page)
+      throw new Error(
+        `The lock was resolved for page ${options.lock.page}, but the preview opens ${source.page}`,
+      );
     const open = {
       page: `${pageDirectory}/${source.page}`,
       layout: `${pageDirectory}/layout.tsx`,
@@ -327,7 +331,9 @@ export function createBrowserPreview() {
       ...(options.sourceProvider
         ? { sourceProvider: options.sourceProvider }
         : {}),
-      ...(options.lock ? { lock: options.lock } : {}),
+      ...(options.lock
+        ? { lock: { ...options.lock, page: `${pageDirectory}/${source.page}` } }
+        : {}),
     };
     let previous: Session | undefined;
     let staging: HTMLElement | undefined;

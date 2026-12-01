@@ -1,6 +1,7 @@
 export const VOCABULARY_CATALOG = [
   { key: "box-styles", title: "Boxes · styles" },
   { key: "box-colors", title: "Boxes · colour schemes" },
+  { key: "box-tones", title: "Boxes · colour tones" },
   { key: "box-density", title: "Boxes · information density" },
   { key: "box-tags", title: "Boxes · tag placement alternatives" },
   { key: "line-styles", title: "Lines · styles and heads" },

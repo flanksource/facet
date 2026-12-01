@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 
 const roots = vi.hoisted(() => [] as { unmount: ReturnType<typeof vi.fn> }[]);
-const sent = vi.hoisted(() => [] as { type: string; lock?: unknown }[]);
+const sent = vi.hoisted(() => [] as { type: string; page?: string; lock?: unknown }[]);
 vi.mock("react-dom", () => ({
   flushSync: (callback: () => void) => callback(),
 }));
@@ -20,7 +20,7 @@ vi.mock("react-dom/client", () => ({
         const ready = () =>
           element.props.onMessage({ type: "status", state: "ready" });
         element.props.onBridge({
-          send: (message: { type: string; lock?: unknown }) => {
+          send: (message: { type: string; page?: string; lock?: unknown }) => {
             sent.push(message);
             ready();
           },
@@ -178,12 +178,17 @@ describe("browser preview instances", () => {
       onStatus: vi.fn(),
       onError: vi.fn(),
     };
-    const linked = { lock: 2, page: "linked" } as unknown as NonNullable<Parameters<typeof preview.render>[0]["lock"]>;
+    const linked = { lock: 2, page: "report.jsx", versions: { react: "19.0.0" } } as unknown as NonNullable<Parameters<typeof preview.render>[0]["lock"]>;
     await preview.render(options);
     sent.length = 0;
     await preview.render({ ...options, lock: linked });
     await preview.render({ ...options, lock: linked });
-    expect(sent.map(({ type, lock }) => ({ type, lock }))).toEqual([{ type: "open", lock: linked }]);
+    expect(sent.map(({ type, page, lock }) => ({ type, lockMatchesPage: (lock as { page: string }).page === page, lock }))).toEqual([
+      { type: "open", lockMatchesPage: true, lock: { ...linked, page: expect.stringMatching(/^playground-[\w-]+\/report\.jsx$/) } },
+    ]);
+    await expect(preview.render({ ...options, lock: { ...linked, page: "other.jsx" } })).rejects.toThrow(
+      "The lock was resolved for page other.jsx, but the preview opens report.jsx",
+    );
     preview.dispose();
     container.remove();
     vi.unstubAllGlobals();

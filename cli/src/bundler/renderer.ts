@@ -27,7 +27,12 @@ function withUtf8Charset(html: string): string {
   if (/<head\b[^>]*>/i.test(html)) {
     return html.replace(/<head\b[^>]*>/i, (head) => `${head}\n<meta charset="utf-8">`);
   }
-  return html.replace(/<html\b[^>]*>/i, (open) => `${open}<head>\n<meta charset="utf-8">\n</head>`);
+  if (/<html\b[^>]*>/i.test(html)) {
+    return html.replace(/<html\b[^>]*>/i, (open) => `${open}<head>\n<meta charset="utf-8">\n</head>`);
+  }
+  // A bare fragment: lead with the declaration, after any doctype.
+  const doctype = /^\s*<!doctype[^>]*>\s*/i.exec(html)?.[0] ?? '';
+  return `${doctype}<meta charset="utf-8">\n${html.slice(doctype.length)}`;
 }
 
 function inlineCSS(html: string, css: string): string {
