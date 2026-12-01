@@ -43,20 +43,27 @@ export function unpackLayerManifest(input: Record<string, unknown>, versions: Re
   return { ...manifest, dependencies: extra, ...(pnpmConfig ? { pnpm: { ...pnpmConfig, overrides: filter(pnpmConfig.overrides) } } : {}), ...(overrides ? { overrides: filter(overrides as Record<string, unknown>) } : {}), ...(resolutions ? { resolutions: filter(resolutions as Record<string, unknown>) } : {}) };
 }
 
-export function snapshotTree(source: string, dest: string): void {
+function linkOrCopyFile(source: string, dest: string): void {
+  try { linkSync(source, dest); }
+  catch (error) {
+    if (!['EXDEV', 'ENOTSUP', 'EMLINK', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    copyFileSync(source, dest);
+  }
+}
+
+export function snapshotTree(source: string, dest: string, options: {
+  exclude?: readonly string[];
+  copyFile?: (source: string, dest: string) => void;
+} = {}): void {
+  const copyFile = options.copyFile ?? linkOrCopyFile;
   mkdirSync(dest, { recursive: true });
   for (const entry of readdirSync(source, { withFileTypes: true })) {
+    if (options.exclude?.includes(entry.name)) continue;
     const from = join(source, entry.name);
     const to = join(dest, entry.name);
-    if (entry.isDirectory()) snapshotTree(from, to);
+    if (entry.isDirectory()) snapshotTree(from, to, { copyFile });
     else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
-    else if (entry.isFile()) {
-      try { linkSync(from, to); }
-      catch (error) {
-        if (!['EXDEV', 'ENOTSUP', 'EMLINK', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-        copyFileSync(from, to);
-      }
-    }
+    else if (entry.isFile()) copyFile(from, to);
   }
 }
 

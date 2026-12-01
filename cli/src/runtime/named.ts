@@ -108,7 +108,7 @@ function readBuild(root: string): NamedRuntime {
 function indexedBuild(root: string, selector: string, version?: string): RuntimeBuild {
   const entries = readIndex(root);
   const build = version === undefined ? entries[0] : entries.find(entry => entry.version === version);
-  if (!build) throw new Error(`Facet runtime ${selector} is not installed; run facet runtime build first`);
+  if (!build) throw new Error(`Facet runtime ${selector} is not installed; run facet runtime install or facet runtime build`);
   return build;
 }
 
