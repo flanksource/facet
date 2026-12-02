@@ -2,15 +2,15 @@
  * PDF Bleed & Multi-pass Rendering Tests
  *
  * Renders HTML to PDF via Puppeteer, converts pages to raw pixels with
- * ImageMagick, and verifies headers/footers bleed to edges and that
+ * Poppler and ImageMagick, and verifies headers/footers bleed to edges and that
  * multi-pass rendering produces correct per-page-type headers.
  */
 
-import { readFile, writeFile, mkdtemp } from 'fs/promises';
-import { lstatSync, readFileSync, readlinkSync, unlinkSync } from 'fs';
+import { writeFile, mkdtemp } from 'fs/promises';
+import { lstatSync, readdirSync, readFileSync, readlinkSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import { type Browser } from 'puppeteer';
 import { PDFDocument } from 'pdf-lib';
 import { generatePDFBuffer, launchBrowser } from '../src/utils/pdf-generator.js';
@@ -138,30 +138,10 @@ function isColorClose(
 async function pdfToPages(pdfBuffer: Buffer, tmpDir: string): Promise<PagePixels[]> {
   const pdfPath = join(tmpDir, 'test.pdf');
   await writeFile(pdfPath, pdfBuffer);
-  // Convert PDF → PNG first, then PNG → PPM to avoid ImageMagick/Ghostscript
-  // color space misinterpretation with Chrome's Skia-generated PDFs
-  execSync(
-    `magick -density ${RENDER_DPI} "${pdfPath}" "${join(tmpDir, 'page-%d.png')}"`,
-    { timeout: 180000 },
-  );
-  const pages: PagePixels[] = [];
-  for (let i = 0; ; i++) {
-    const pngPath = join(tmpDir, `page-${i}.png`);
-    try {
-      readFileSync(pngPath); // check existence
-      execSync(`magick "${pngPath}" -depth 8 "${join(tmpDir, `page-${i}.ppm`)}"`);
-      pages.push(parsePPM(readFileSync(join(tmpDir, `page-${i}.ppm`))));
-    } catch { break; }
-  }
-  if (pages.length === 0) {
-    const pngPath = join(tmpDir, 'page.png');
-    try {
-      readFileSync(pngPath);
-      execSync(`magick "${pngPath}" -depth 8 "${join(tmpDir, 'page.ppm')}"`);
-      pages.push(parsePPM(readFileSync(join(tmpDir, 'page.ppm'))));
-    } catch { /* empty */ }
-  }
-  return pages;
+  execFileSync('pdftoppm', ['-r', String(RENDER_DPI), pdfPath, join(tmpDir, 'page')], { timeout: 180_000 });
+  const pages = readdirSync(tmpDir).filter(name => /^page-\d+\.ppm$/.test(name)).sort();
+  if (!pages.length) throw new Error(`pdftoppm produced no pages for ${pdfPath}`);
+  return pages.map(name => parsePPM(readFileSync(join(tmpDir, name))));
 }
 
 // ── Bleed analysis ─────────────────────────────────────────────────
@@ -286,7 +266,7 @@ describe('PDF bleed analysis', () => {
       const facetBin = join(import.meta.dirname, '../../dist/facet');
       const outDir = await mkdtemp(join(tmpdir(), 'mp-html-'));
       const htmlFile = file.replace('.tsx', '.html');
-      execSync(`${facetBin} html ${file} -o ${outDir}`, {
+      execSync(`${facetBin} html ${file} --inline -o ${outDir}`, {
         cwd: KITCHEN_SINK, timeout: 120000, stdio: 'pipe',
       });
       const html = readFileSync(join(outDir, htmlFile), 'utf-8');
@@ -311,7 +291,7 @@ describe('PDF bleed analysis', () => {
   it('MultiPageTable should have multiple pages', async () => {
     const facetBin = join(import.meta.dirname, '../../dist/facet');
     const outDir = await mkdtemp(join(tmpdir(), 'mp-html-'));
-    execSync(`${facetBin} html MultiPageTable.tsx -o ${outDir}`, {
+    execSync(`${facetBin} html MultiPageTable.tsx --inline -o ${outDir}`, {
       cwd: KITCHEN_SINK, timeout: 120000, stdio: 'pipe',
     });
     const html = readFileSync(join(outDir, 'MultiPageTable.html'), 'utf-8');
@@ -397,7 +377,7 @@ describe('PDF bleed analysis', () => {
     beforeAll(async () => {
       const facetBin = join(import.meta.dirname, '../../dist/facet');
       const outDir = await mkdtemp(join(tmpdir(), 'bleed-html-'));
-      execSync(`${facetBin} html BleedTest.tsx -o ${outDir}`, {
+      execSync(`${facetBin} html BleedTest.tsx --inline -o ${outDir}`, {
         cwd: KITCHEN_SINK,
         timeout: 120000,
         stdio: 'pipe',
@@ -599,7 +579,7 @@ describe('PDF bleed analysis', () => {
     beforeAll(async () => {
       const facetBin = join(import.meta.dirname, '../../dist/facet');
       const outDir = await mkdtemp(join(tmpdir(), 'pagesize-html-'));
-      execSync(`${facetBin} html PageSizeTest.tsx -o ${outDir}`, {
+      execSync(`${facetBin} html PageSizeTest.tsx --inline -o ${outDir}`, {
         cwd: KITCHEN_SINK, timeout: 120000, stdio: 'pipe',
       });
       const html = readFileSync(join(outDir, 'PageSizeTest.html'), 'utf-8');

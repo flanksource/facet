@@ -29,7 +29,8 @@ test('packed default runtime renders with a fresh cache and disabled package man
     const env = { ...process.env, FACET_PACKAGE_PATH: '', FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
     for (const format of ['html', 'pdf', 'png', 'docx', 'pptx']) {
       const output = join(project, `report.${format}`);
-      await run(process.execPath, [join(outDir, 'facet.cjs'), format, 'Report.tsx', '--data', 'data.json', '--skip-modules', '--output', output], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
+      const htmlFlags = format === 'html' ? ['--inline'] : [];
+      await run(process.execPath, [join(outDir, 'facet.cjs'), format, 'Report.tsx', ...htmlFlags, '--data', 'data.json', '--skip-modules', '--output', output], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
       const bytes = readFileSync(output);
       expect(bytes.length, format).toBeGreaterThan(100);
       if (format === 'html') expect(bytes.toString()).toContain('Installed runtime works');
@@ -40,15 +41,15 @@ test('packed default runtime renders with a fresh cache and disabled package man
     expect(readdirSync(join(cache, 'runtimes'))).toHaveLength(1);
     await run(process.execPath, [join(outDir, 'facet.cjs'), 'png', 'Report.tsx', '--data', 'data.json', '--skip-modules', '--autocrop', '--output', join(project, 'cropped.png')], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
     expect(readFileSync(join(project, 'cropped.png')).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
-    await run(process.execPath, [join(outDir, 'facet.cjs'), 'html', 'Report.tsx', '--data', 'data.json', '--output', join(project, 'automatic.html')], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
+    await run(process.execPath, [join(outDir, 'facet.cjs'), 'html', 'Report.tsx', '--inline', '--data', 'data.json', '--output', join(project, 'automatic.html')], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
     expect(readFileSync(join(project, 'automatic.html'), 'utf8')).toContain('Installed runtime works');
     writeFileSync(join(project, 'helper.ts'), 'type Node = { value?: string; children?: Node[] }; export default function plugin() { return (tree: Node) => { for (const paragraph of tree.children ?? []) for (const child of paragraph.children ?? []) if (child.value) child.value = "Runtime plugin"; }; }');
     writeFileSync(join(project, 'plugin.ts'), 'export { default } from "./helper";');
     writeFileSync(join(project, 'Report.mdx'), '---\nremarkPlugins: [./plugin.ts]\n---\nOriginal text\n');
-    await run(process.execPath, [join(outDir, 'facet.cjs'), 'html', 'Report.mdx', '--skip-modules', '--output', join(project, 'plugin.html')], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
+    await run(process.execPath, [join(outDir, 'facet.cjs'), 'html', 'Report.mdx', '--inline', '--skip-modules', '--output', join(project, 'plugin.html')], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
     expect(readFileSync(join(project, 'plugin.html'), 'utf8')).toContain('Runtime plugin');
     writeFileSync(join(project, 'data-loader.ts'), 'const message: string = "Runtime data loader"; console.log(JSON.stringify({message}));');
-    await run(process.execPath, [join(outDir, 'facet.cjs'), 'html', 'Report.tsx', '--data-loader', 'data-loader.ts', '--skip-modules', '--output', join(project, 'loaded.html')], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
+    await run(process.execPath, [join(outDir, 'facet.cjs'), 'html', 'Report.tsx', '--inline', '--data-loader', 'data-loader.ts', '--skip-modules', '--output', join(project, 'loaded.html')], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });
     expect(readFileSync(join(project, 'loaded.html'), 'utf8')).toContain('Runtime data loader');
     expect(existsSync(join(cache, 'environments'))).toBe(false);
     expect(existsSync(join(project, '.facet'))).toBe(false);

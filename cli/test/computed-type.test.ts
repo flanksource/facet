@@ -31,7 +31,7 @@ async function buildHtml(): Promise<string> {
   const tsx = join(import.meta.dirname, '../../node_modules/.bin/oxnode');
   const cli = join(import.meta.dirname, '../src/cli.ts');
   const outDir = await mkdtemp(join(tmpdir(), 'facet-type-'));
-  execSync(`${tsx} ${cli} html ${TEMPLATE} -o ${outDir}`, {
+  execSync(`${tsx} ${cli} html ${TEMPLATE} --inline -o ${outDir}`, {
     cwd: KITCHEN_SINK, timeout: 300000, stdio: 'pipe',
   });
   const html = readFileSync(join(outDir, TEMPLATE.replace('.tsx', '.html')), 'utf-8');
