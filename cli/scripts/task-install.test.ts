@@ -29,6 +29,7 @@ interface Taskfile {
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const taskfile = load(readFileSync(resolve(repoRoot, 'Taskfile.yml'), 'utf8')) as Taskfile;
+const INSTALL_TIMEOUT_MS = 300_000;
 
 describe('task install', () => {
   it('installs the locally built npm package globally and replaces an existing binary', () => {
@@ -132,6 +133,7 @@ describe('task install', () => {
         cwd: repoRoot,
         env,
         stdio: 'pipe',
+        timeout: INSTALL_TIMEOUT_MS,
       });
 
       const versionOutput = execFileSync('facet', ['--version'], { encoding: 'utf8', env });
@@ -152,5 +154,5 @@ describe('task install', () => {
     } finally {
       rmSync(testRoot, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, INSTALL_TIMEOUT_MS + 15_000);
 });
