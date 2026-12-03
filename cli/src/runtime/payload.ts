@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { satisfies } from 'semver';
+import { isRuntimeBuildGit, type RuntimeBuildGit } from './build-git.js';
 import type { RuntimeEnvironment } from './environment.js';
 import { runtimePlatformName, type RuntimePlatform } from './platform.js';
 
@@ -13,11 +14,20 @@ export interface RuntimePayload {
   target: RuntimePlatform;
   sha256: string;
   versions: Record<string, string>;
+  builtAt?: string;
+  archiveBytes?: number;
+  git?: RuntimeBuildGit;
+  npm?: true;
 }
 
 export function readRuntimePayload(path: string): RuntimePayload {
   const payload = JSON.parse(readFileSync(path, 'utf8')) as RuntimePayload;
   if (payload.schema !== 1 || !payload.facetVersion || !payload.target?.platform || !payload.target.arch || !/^[a-f0-9]{64}$/.test(payload.sha256) || !payload.versions || Object.values(payload.versions).some(version => typeof version !== 'string')) throw new Error(`Invalid installed runtime manifest at ${path}`);
+  const { builtAt, archiveBytes, git, npm } = payload;
+  if (builtAt !== undefined && (typeof builtAt !== 'string' || !Number.isFinite(Date.parse(builtAt)))) throw new Error(`Invalid runtime build time in ${path}`);
+  if (archiveBytes !== undefined && (!Number.isSafeInteger(archiveBytes) || archiveBytes <= 0)) throw new Error(`Invalid runtime archive size in ${path}`);
+  if (git !== undefined && !isRuntimeBuildGit(git)) throw new Error(`Invalid runtime Git state in ${path}`);
+  if (npm !== undefined && npm !== true) throw new Error(`Invalid runtime npm provenance in ${path}`);
   return payload;
 }
 

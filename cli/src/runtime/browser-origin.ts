@@ -7,7 +7,7 @@ import { publishPackage } from '@flanksource/page-runtime/publication';
 import { browserRuntimeAssets } from '../server/playground-form-generated.js';
 import { devRuntime } from './dev.js';
 import { runtimeCacheRoot } from './workspace.js';
-import { installedRuntime } from './installed.js';
+import { resolveRuntimeChain } from './chain.js';
 import { selectedRuntime } from './named.js';
 import { packagedBrowserPackages, upstreamOrigin, upstreamRegistry } from './browser-packages.js';
 
@@ -33,7 +33,8 @@ export async function startBrowserOrigin(options: {
   const host = new URL(options.hostOrigin);
   if (host.origin !== options.hostOrigin || !['http:', 'https:'].includes(host.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(host.hostname)) throw new Error('Automatic browser runtime requires an exact loopback origin; configure a hosted runtime origin for remote playgrounds');
   const dev = devRuntime();
-  const installed = dev ? undefined : await packagedBrowserPackages((selectedRuntime() ?? await installedRuntime()).root);
+  const selected = selectedRuntime();
+  const installed = dev ? undefined : await packagedBrowserPackages(selected ? [{ directory: selected.root }] : (await resolveRuntimeChain()).roots);
   for (const root of options.themeRoots ?? []) await publishPackage({ libraryDir: root });
   const roots = [...new Set([
     ...(dev ? [dev.clickyUiRoot, dev.facetRoot] : []), ...(options.themeRoots ?? []),

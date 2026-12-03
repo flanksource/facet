@@ -32,6 +32,7 @@ import { computeCacheKey, RenderCache } from './render-cache.js';
 import { RenderProgress } from './render-stream.js';
 import { parseRenderRequest, validateRequestModuleMode, type ParsedRenderRequest } from './request.js';
 import { VERSION } from '../version-generated.js';
+import { activeRuntimeIdentity } from '../runtime/chain.js';
 import type { S3Uploader } from './s3.js';
 import type { TemplateInfo } from './templates.js';
 import type { WorkerPool } from './worker-pool.js';
@@ -187,7 +188,7 @@ export function handleRenderStream(
     }
 
     const pageRuntime = config.pdfRenderer === 'page-runtime' && parsed.format === 'pdf';
-    const cacheKey = cacheKeyForRequest(parsed, config);
+    const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
     const cacheable = isCacheable(parsed);
     const lookupStartedAt = performance.now();
     const cached = cacheable && !pageRuntime ? cache.get(cacheKey) : undefined;
@@ -271,9 +272,11 @@ export function handleRenderStream(
   });
 }
 
-export function cacheKeyForRequest(parsed: ParsedRenderRequest, config: ServerConfig): string {
+/** `runtime` identifies the runtimes the render uses (see `activeRuntimeIdentity`). */
+export function cacheKeyForRequest(parsed: ParsedRenderRequest, config: ServerConfig, runtime: string): string {
   return computeCacheKey({
     facetVersion: VERSION,
+    runtime,
     moduleMode: config.skipModules ? 'skip' : 'project',
     source: parsed.source,
     data: parsed.data,
@@ -394,7 +397,7 @@ async function doRender(options: DirectRenderOptions): Promise<Response> {
     if (parsed.output === 's3') return respondWithOutput({ content: result.content, contentType: 'application/pdf', extension: 'pdf', templateName: result.templateName, parsed, s3, logger });
     return Response.json({ url: `/results/${result.key}` });
   }
-  const cacheKey = cacheKeyForRequest(parsed, config);
+  const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
   const cacheable = isCacheable(parsed);
   const cached = cacheable ? cache.lookup(cacheKey) : undefined;
   if (cached) {

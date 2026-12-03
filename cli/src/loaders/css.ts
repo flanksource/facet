@@ -28,6 +28,22 @@ export async function buildPostProcessCss(
   facetRoot: string,
   options: { content?: string } = {},
 ): Promise<string> {
+  const path = join(facetRoot, 'runtime.json');
+  const graph = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')).graph : undefined;
+  if (!graph) return buildCss(facetRoot, options);
+  const { activatePublishedRuntime } = createRequire(join(facetRoot, 'package.json'))('./facet-runtime.mjs');
+  const hooks = activatePublishedRuntime(graph);
+  try {
+    return await buildCss(facetRoot, options);
+  } finally {
+    hooks.deregister();
+  }
+}
+
+async function buildCss(
+  facetRoot: string,
+  options: { content?: string },
+): Promise<string> {
   assertTailwindV4(facetRoot);
   const facetRequire = createRequire(join(facetRoot, 'package.json'));
   const viteModule = await import(pathToFileURL(facetRequire.resolve('vite')).href);

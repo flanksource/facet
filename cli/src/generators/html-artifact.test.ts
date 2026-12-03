@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { liveHTMLArtifact } from './html-artifact.js';
+import { documentRuntimeUrl, liveHTMLArtifact } from './html-artifact.js';
+
+it('uses the selected Facet version for the published document runtime', () => {
+  expect(documentRuntimeUrl(undefined, '1.2.3')).toBe('https://unpkg.com/@flanksource/facet@1.2.3/dist/page-runtime.js');
+});
 
 it('links the runtime and embeds template files and data in inert JSON', () => {
   const { html, script } = liveHTMLArtifact({

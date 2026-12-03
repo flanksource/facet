@@ -1,10 +1,11 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import type { RuntimeTool } from './contract.js';
 import { installedRuntime } from './installed.js';
 import { devRuntime } from './dev.js';
 import { selectedRuntime } from './named.js';
 
-export async function toolPath(specifier: string, root = selectedRuntime()?.root): Promise<string> {
+export async function toolPath(specifier: RuntimeTool, root = selectedRuntime()?.root): Promise<string> {
   if (root) return createRequire(join(root, 'package.json')).resolve(specifier);
   const dev = devRuntime();
   if (dev) {

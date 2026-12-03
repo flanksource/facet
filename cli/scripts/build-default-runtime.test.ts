@@ -17,17 +17,17 @@ it('ships exact dependency versions, platform and provenance metadata without le
     writeFileSync(join(root, '.npmrc'), '//registry.npmjs.org/:_authToken=example-token\n');
     writeFileSync(join(root, 'package.json'), '{"dependencies":{"react":"^18"}}');
     writeFileSync(join(root, 'pnpm-lock.yaml'), 'lockfileVersion: 9');
-    mkdirSync(join(root, 'page-runtime'), { recursive: true });
-    for (const target of ['node', 'browser']) {
-      mkdirSync(join(root, 'page-runtime', target));
-      writeFileSync(join(root, 'page-runtime', target, 'runtime.json'), '{}');
-    }
     const out = join(scratch, 'package');
     const facet = { version: '1.2.3', repository };
+    const git = { commit: 'a'.repeat(40), tag: `v${facet.version}`, dirty: false };
     await expect(packageRuntime({ root, out, facet, dependencies: ['react'] })).rejects.toThrow('credentials');
     rmSync(join(root, '.npmrc'));
-    await packageRuntime({ root, out, facet, dependencies: ['react'] });
-    expect(JSON.parse(readFileSync(join(out, 'default-runtime.json'), 'utf8'))).toMatchObject({ facetVersion: facet.version, target: runtimePlatform(), versions: { react: '18.3.1' } });
+    await packageRuntime({ root, out, facet, dependencies: ['react'], git, npm: true });
+    expect(JSON.parse(readFileSync(join(out, 'default-runtime.json'), 'utf8'))).toMatchObject({
+      facetVersion: facet.version, target: runtimePlatform(), versions: { react: '18.3.1' },
+      builtAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/), git, npm: true,
+      archiveBytes: statSync(join(out, 'default-runtime.tgz')).size,
+    });
     expect(JSON.parse(readFileSync(join(out, 'package.json'), 'utf8'))).toMatchObject({
       name: `@flanksource/facet-runtime-${runtimePlatformName()}`,
       version: facet.version,
@@ -46,14 +46,11 @@ it('bounds the layered archive and ships precompiled editors with one copy of th
   expect(paths.filter(path => /\.map$|\.d\.[cm]?ts$|^\.\/packages\/|node_modules\/(?:pdfjs-dist|@napi-rs\/canvas[^/]*|monaco-editor|monaco-yaml|@codemirror|@lexical|lexical|rollup|@rollup\/rollup-[^/]*)\/|@flanksource\/facet\/cli\//.test(path))).toEqual([]);
   expect(paths.filter(path => /rolldown-binding\..*\.node$/.test(path))).toHaveLength(1);
   expect(paths.filter(path => /lightningcss\..*\.node$/.test(path))).toHaveLength(1);
-  for (const target of ['node', 'browser']) {
-    const path = `./page-runtime/${target}/runtime.json`;
-    const { imports } = JSON.parse(execFileSync('tar', ['-xOf', archive, path], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
-    expect(imports).toMatchObject({
-      '@flanksource/facet': expect.stringMatching(/^layers\/facet\//),
-      '@flanksource/clicky-ui/mdx-editor': expect.stringMatching(/^layers\/clicky-ui\//),
-      '@flanksource/icons/mi': expect.stringMatching(/^layers\/clicky-ui\//),
-    });
+  expect(paths.filter(path => path.startsWith('./page-runtime/'))).toEqual([]);
+  for (const [name, specifier] of [['facet', '@flanksource/facet'], ['clicky-ui', '@flanksource/clicky-ui/mdx-editor']]) {
+    const path = `./node_modules/@flanksource/${name}/dist/runtime/importmap.json`;
+    const { imports, integrity } = JSON.parse(execFileSync('tar', ['-xOf', archive, path], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+    expect(integrity[imports[specifier!]]).toMatch(/^sha384-/);
   }
   const { browserCatalog } = JSON.parse(execFileSync('tar', ['-xOf', archive, './runtime-layers.json'], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }));
   expect(browserCatalog.integrity[browserCatalog.imports['@flanksource/icons/mi']]).toMatch(/^sha384-/);

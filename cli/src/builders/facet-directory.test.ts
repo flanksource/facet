@@ -140,6 +140,22 @@ describe('FacetDirectory.generateViteConfig remark plugins', () => {
     }
   });
 
+  // Vite's 'runner' config loader closes its module runner before it calls the exported config
+  // function, so the plugin's dynamic import of the dependency compiler fails there with
+  // "Vite module runner has been closed". It has to run while the config module is evaluated.
+  it('resolves the runtime plugin at module scope, before Vite closes the config runner', async () => {
+    const dir = newFacetDir();
+    dir.generateViteConfig();
+    dir.generateClientScaffold({});
+
+    for (const [name, target] of [['vite.config.ts', 'node'], ['vite.client.config.ts', 'browser']] as const) {
+      const [moduleScope, configFunction] = (await readFile(join(facetRoot, name), 'utf-8')).split('export default defineConfig(');
+      expect(moduleScope).toContain(`const facetRuntime = await facetRuntimePlugin(__dirname, '${target}');`);
+      expect(configFunction).toContain("{ ...facetRuntime, enforce: 'pre' }");
+      expect(configFunction).not.toContain('facetRuntimePlugin(');
+    }
+  });
+
   // The runtime <Classified> (and <SlideNotes>) apply the same policy to TSX content, so
   // both renderers must compile it into the bundle — the empty policy when none is given.
   it.each([
@@ -276,7 +292,8 @@ describe('FacetDirectory Tailwind integration', () => {
     expect(postProcessV4Css.indexOf("@import './src/src/styles/report.css';"))
       .toBeLessThan(postProcessV4Css.indexOf('@import "tailwindcss/theme.css" layer(theme);'));
     expect(postProcessV4Css).toContain('@config "@flanksource/facet/tailwind-preset";');
-    expect(postProcessV4Css).toContain('@plugin "@tailwindcss/typography";');
+    // facet.css already carries .prose; a second plugin copy in the utilities layer would outrank its overrides.
+    expect(postProcessV4Css).not.toContain('@tailwindcss/typography');
     expect(postProcessV4Css).toContain('@source "./src/template.tsx";');
     expect(postProcessV4Css).toContain('@source "./rendered-content.html";');
   });

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activateDevRuntime, devRuntime, devRuntimeManifest, resolveDevRuntime } from './dev.js';
 import { compilationWorkspace, runtimeCacheRoot, serverCacheDirectory } from './workspace.js';
 import { toolPath } from './tools.js';
-import { checkGlobalModuleStore, fixGlobalModuleStore } from '../commands/doctor-runtime.js';
+import { checkActiveRuntime, fixGlobalModuleStore } from '../commands/doctor-runtime.js';
 
 let scratch: string;
 let facet: string;
@@ -85,7 +85,7 @@ describe('local rendering runtime', () => {
 
   it('reports local runtime health without reading or extracting an installed archive', async () => {
     vi.stubEnv('FACET_DEV_ROOT', facet);
-    expect(checkGlobalModuleStore()).toMatchObject({ status: 'pass', name: 'Local page runtime', message: expect.stringContaining(realpathSync(facet)) });
+    expect(await checkActiveRuntime()).toMatchObject({ status: 'pass', name: 'Local page runtime', message: expect.stringContaining(realpathSync(facet)) });
     expect(await fixGlobalModuleStore()).toMatchObject({ status: 'pass', name: 'Local page runtime' });
   });
 });

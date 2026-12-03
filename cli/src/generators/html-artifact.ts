@@ -21,8 +21,8 @@ export function bundledDocumentRuntime(): string {
   return runtimeAsset('document-bundle.js').toString('utf8');
 }
 
-export function documentRuntimeUrl(runtimeOrigin?: string): string {
-  if (runtimeOrigin === undefined) return `https://unpkg.com/@flanksource/facet@${VERSION}/dist/page-runtime.js`;
+export function documentRuntimeUrl(runtimeOrigin?: string, facetVersion = VERSION): string {
+  if (runtimeOrigin === undefined) return `https://unpkg.com/@flanksource/facet@${facetVersion}/dist/page-runtime.js`;
   return new URL(documentRuntime().path, parseDocumentRuntimeOrigin(runtimeOrigin)).href;
 }
 

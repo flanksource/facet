@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import type { RuntimeEnvironment } from './environment.js';
 import { toolPath } from './tools.js';
 import { runtimeCacheRoot } from './workspace.js';
+import { readPublishedGraph } from './published-graph.js';
 
 interface CompiledRuntime {
   root: string;
@@ -12,18 +13,13 @@ interface CompiledRuntime {
   styles: string[];
 }
 
-export async function loadCompiledRuntime(root: string, pinned?: string) {
+export function loadPublishedRuntime(root: string, pinned?: string) {
   const styles = join(root, 'node_modules/@flanksource/facet/dist/styles.css');
   if (!existsSync(styles)) throw new Error(`Facet runtime ${pinned ?? root} is missing ${styles}; rebuild the runtime`);
-  const compiled = Object.fromEntries((['node', 'browser'] as const).map(target => {
-    const directory = join(root, 'page-runtime', target);
-    const path = join(directory, 'runtime.json');
-    if (!existsSync(path)) throw new Error(`Facet runtime ${pinned ?? root} is missing ${path}; rebuild the runtime`);
-    const metadata = JSON.parse(readFileSync(path, 'utf8'));
-    if (metadata.schema !== 1 || metadata.target !== target || !metadata.imports || !Array.isArray(metadata.styles)) throw new Error(`Invalid compiled runtime at ${path}`);
-    return [target, { ...metadata, root: directory }];
-  }));
-  return { root, pinned, nodeModules: join(root, 'node_modules'), compiler: await toolPath('@flanksource/page-runtime-build/dependencies', root), compiledCache: root, compiled };
+  const graph = readPublishedGraph([{ directory: root }]);
+  const { dependencies } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const ssrPackages = Object.keys(dependencies ?? {}).filter(name => !Object.hasOwn(graph.versions, name));
+  return { root, pinned, nodeModules: join(root, 'node_modules'), compiledCache: root, graph, ssrPackages };
 }
 
 export async function compileEnvironment(runtime: RuntimeEnvironment): Promise<RuntimeEnvironment & { compiler: string; compiledCache: string; compiled: Record<'node' | 'browser', CompiledRuntime> }> {

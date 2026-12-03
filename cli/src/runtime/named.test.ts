@@ -4,7 +4,9 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readBuildGit } from './build-git.js';
-import { openNamedRuntime, deleteNamedRuntime, listNamedRuntimes, publishNamedRuntime } from './named.js';
+import { RUNTIME_CONTRACT } from './contract.js';
+import { openNamedRuntime, deleteNamedRuntime, listNamedRuntimes, publishNamedRuntime, pruneSupersededBuilds } from './named.js';
+import { writePublishedRuntime } from '../../test/fixtures/published-runtime.js';
 
 let cache: string;
 beforeEach(() => {
@@ -128,7 +130,14 @@ describe('named runtimes', () => {
   });
 
   it('registers a local runtime as a copy independent of its source', async () => {
-    const original = await publish();
+    const original = await publishNamedRuntime({
+      cache, name, version, artifactBuiltAt: '2026-07-22T18:00:00.000Z',
+      git: { commit: 'a'.repeat(40), tag: `v${version}`, dirty: false },
+      prepare: async root => {
+        writeFileSync(join(root, 'marker'), 'built');
+        return writePublishedRuntime(root);
+      },
+    });
     const folder = join(cache, 'exported');
     cpSync(original.root, folder, { recursive: true });
     await deleteNamedRuntime(cache, name);
@@ -144,7 +153,7 @@ describe('named runtimes', () => {
 
     const runtime = await openNamedRuntime({ cache, selector: `${name}@${version}` });
     try {
-      expect(runtime).toMatchObject({ name, version, root: installed });
+      expect(runtime).toMatchObject({ name, version, root: installed, artifactBuiltAt: original.artifactBuiltAt, git: original.git });
       expect(runtime.id).not.toBe(original.id);
       expect(readFileSync(join(runtime.root, 'entry'), 'utf8')).toBe('built');
     } finally { runtime.close(); }
@@ -158,6 +167,57 @@ describe('named runtimes', () => {
     writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), abi: '0' }));
 
     await expect(runtimeCommand('install', folder)).rejects.toThrow('Node ABI 0');
+    expect(listNamedRuntimes(cache).map(build => build.root)).toEqual([original.root]);
+  });
+
+  it('prunes superseded builds that no process is reading, keeping the current and leased ones', async () => {
+    const leased = await publish();
+    const reader = await openNamedRuntime({ cache, selector: leased.root });
+    const unread = await publish();
+    const current = await publish();
+
+    const removed = await pruneSupersededBuilds(cache, name);
+    reader.close();
+
+    expect({ removed, left: [leased, unread, current].map(build => existsSync(build.root)) }).toEqual({ removed: [unread.root], left: [true, false, true] });
+  });
+
+  it('records the runtime contract it was built for', async () => {
+    const runtime = await publish();
+
+    expect(JSON.parse(readFileSync(join(runtime.root, 'facet-runtime.json'), 'utf8')).contract).toBe(RUNTIME_CONTRACT);
+  });
+
+  it.each([
+    ['another runtime contract', { contract: RUNTIME_CONTRACT + 1 }, `runtime contract ${RUNTIME_CONTRACT + 1}`],
+    ['no runtime contract', { contract: undefined }, 'runtime contract none'],
+  ])('rejects a runtime built for %s', async (_case, change, message) => {
+    const original = await publish();
+    const folder = join(cache, 'other-contract');
+    cpSync(original.root, folder, { recursive: true });
+    const manifest = join(folder, 'facet-runtime.json');
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), ...change }));
+
+    await expect(openNamedRuntime({ cache, selector: folder })).rejects.toThrow(`${message}; rebuild it for runtime contract ${RUNTIME_CONTRACT}`);
+  });
+
+  it.each(['missing file', 'conflicting integrity'])('preserves the current registration on a browser graph with %s', async (failure) => {
+    const original = await publish();
+    const folder = join(cache, 'incomplete');
+    cpSync(original.root, folder, { recursive: true });
+    writePublishedRuntime(folder);
+    let message: string;
+    if (failure === 'missing file') {
+      rmSync(join(folder, 'browser-packages/facet/entry.mjs'));
+      message = 'browser-packages/facet/entry.mjs';
+    } else {
+      const path = join(folder, 'runtime-layers.json');
+      const layers = JSON.parse(readFileSync(path, 'utf8'));
+      layers.browserCatalog.integrity['@flanksource/facet@1.0.0/entry.mjs'] = `sha384-${'A'.repeat(64)}`;
+      writeFileSync(path, JSON.stringify(layers));
+      message = 'Conflicting runtime export integrity';
+    }
+    await expect(runtimeCommand('install', folder)).rejects.toThrow(message);
     expect(listNamedRuntimes(cache).map(build => build.root)).toEqual([original.root]);
   });
 });
