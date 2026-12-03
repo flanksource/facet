@@ -146,7 +146,7 @@
   },
   "devDependencies": {
     "@flanksource/clicky-ui": "0.3.82",
-    "@flanksource/page-runtime": "0.1.0",
+    "@flanksource/page-runtime": "0.1.17",
     "@flanksource/page-runtime-build": "https://pkg.pr.new/flanksource/clicky-ui/@flanksource/page-runtime-build@039d3ed",
     "@mdx-js/rollup": "^3.0.0",
     "@oxc-node/cli": "1.0.1",
