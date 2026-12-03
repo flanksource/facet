@@ -60,6 +60,8 @@
     "build": "node node_modules/@flanksource/page-runtime/dist/node/publication/cli.mjs",
     "build:artifacts": "pnpm run build:components && pnpm run build:css && pnpm run build:runtime && pnpm run build:cli && pnpm run build:runtime-install",
     "build:runtime-install": "oxnode cli/scripts/build-default-runtime.ts",
+    "runtime:install": "oxnode cli/src/cli.ts runtime publish . --install",
+    "runtime:link": "oxnode cli/src/cli.ts runtime publish . --link",
     "build:components": "vite build --config vite.lib.config.ts",
     "build:css": "node postcss/build-styles.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",

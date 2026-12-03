@@ -4,7 +4,7 @@ The renderer uses Vite 8 with Rolldown and Oxc for template builds. TypeScript d
 
 Run `pnpm run typecheck` for components and `pnpm --dir cli run typecheck` for the CLI. Both use pinned tsrs with upstream defaults. TypeScript remains a development dependency for declaration generation and is excluded from the rendering payload.
 
-Facet distributes precompiled Node/browser component closures, rendering assets, compiler/CSS/data tools and Sharp together. The archive is a rendering projection of the build installation: Facet's public component exports resolve through small facades into the precompiled modules. It excludes editors, source maps, declarations, cached package tarballs, duplicated CLI bundles and PDF inspection dependencies. Bundled libraries retain their license metadata. Rolldown and Lightning CSS are pinned across the rendering toolchain so each native binding ships once.
+Facet distributes one prebuilt dependency graph for Node SSR and browser rendering, alongside the compiler, CSS and data tools, and Sharp. The graph uses Clicky UI and Facet's published browser imports plus the additional runtime exports. The archive excludes editors, source maps, declarations, cached package tarballs, duplicated CLI bundles and PDF inspection dependencies. Bundled libraries retain their license metadata. Rolldown and Lightning CSS are pinned across the rendering toolchain so each native binding ships once.
 
 npm installations select an optional `@flanksource/facet-runtime-<platform>-<arch>[-<libc>]` package pinned to the CLI version. Local npm packages include the matching archive directly; standalone executables embed it. Docker renders with the embedded runtime.
 
@@ -18,6 +18,10 @@ facet doctor
 facet html Report.tsx --skip-modules --output report.html
 ```
 
+`facet doctor` reports the size, build time and Git revision of the bundled and registered runtimes. A clean distribution built at an exact Git tag is `dist-git`. Other prebuilt runtimes and the local build artifacts used by `--dev` are `dist-local`. A registration created with `runtime install --link` is `src-local` and shows the current Git state of each linked checkout. Git revisions use the exact tag or abbreviated commit with `-dirty` for local changes.
+
+Sizes refer to the compressed bundled archive, the registered runtime directory, or the active local build artifacts. For `--dev`, the timestamp is the latest modification time among the reported artifacts. Use `facet doctor --json` for full commits, exact byte counts, and the measurement basis.
+
 The first render verifies the archive SHA-256, checks its Facet version and platform, then extracts it atomically. Later renders reuse that directory. A default render never runs pnpm, npm or corepack. Custom dependencies are resolved from the consumer manifest and any manifest next to the template. Workspace/catalog references and local overrides are resolved before selecting the dependency environment.
 
 The shared cache defaults to `$XDG_CACHE_HOME/facet`, or `~/.cache/facet` when `XDG_CACHE_HOME` is unset. `FACET_CACHE_DIR` explicitly replaces this root for all runtime, server and compilation state. Consumers should inherit these settings rather than assign a project-local cache:
@@ -27,7 +31,44 @@ FACET_CACHE_DIR="$PWD/.tmp/facet-cache" facet html Report.tsx --output report.ht
 facet html Report.tsx --clear-cache --output report.html
 ```
 
-`runtimes/` holds shipped archives after extraction; `environments/` holds custom dependency installations; `compiled/` holds reusable Node and browser dependency modules; `compilations/` holds generated Vite scaffolds and compiled templates. `servers/` holds source snapshots and server artifacts. Dependency credentials exist only during preparation and are removed before publication. Failed preparation never publishes a ready environment. Dependency environments are retained, so an active renderer never loses its modules to automatic eviction.
+`runtimes/` holds shipped archives after extraction; `defaults/` holds one cache default per library; `graphs/` holds the composed graph of each runtime chain; `environments/` holds custom dependency installations; `compiled/` holds reusable Node and browser dependency modules; `compilations/` holds generated Vite scaffolds and compiled templates. `servers/` holds source snapshots and server artifacts. Dependency credentials exist only during preparation and are removed before publication. Failed preparation never publishes a ready environment. Dependency environments are retained, so an active renderer never loses its modules to automatic eviction.
+
+## Cache defaults
+
+A render takes Facet and Clicky UI each from one runtime, and composes their import maps when it loads them. By default both come from the runtime shipped with the CLI. A cache default replaces it for one library, whatever its Facet or Clicky UI version, as long as it was built for the same runtime contract, platform and Node ABI as the CLI. A CLI installed from npm therefore renders with a newer or locally built library without being reinstalled.
+
+```sh
+facet runtime default facet@0.1.81       # pin a runtime already in the cache
+facet runtime default ~/src/facet --link # follow every later build of a checkout
+facet runtime default ~/src/facet        # copy the checkout's current build into the cache
+facet runtime default                    # show what the next render will use
+facet runtime default --clear facet
+```
+
+For each library the CLI picks, in order:
+
+1. The cache default, when it is compatible. For Clicky UI it must also satisfy the Facet peer range of the selected Facet.
+2. Otherwise the highest version among compatible runtimes of that name in the cache and the shipped runtime. The shipped runtime wins a tie, so an older cached runtime never replaces it.
+3. Otherwise the render fails and lists every runtime it considered.
+
+A default that cannot be used prints one notice naming the reason and the `--clear` command, and the render continues with the next choice. `facet doctor` shows the active runtime for each library, the contract, platform and ABI it was matched on, and the reason for any skipped default. `facet runtime resolve --json` prints the same chain for tools such as Gavel.
+
+A checkout makes a runtime available to `--link` and to a plain `facet runtime default <checkout>` by publishing its build into `<checkout>/.tmp/facet-runtime`. A linked default resolves the newest build there on each render. An installed default is pinned to one build and is unaffected by later builds.
+
+Each library publishes only its own runtime: its package, plus the third-party files its import map lists, copied from the checkout's installed dependencies. Runtimes import each other by name at render time, so a facet build never contains clicky-ui and the reverse. Both checkouts do this as part of their build:
+
+```bash
+pnpm run build link      # publish, link the cache default, and re-publish on every later plain build
+pnpm run build install   # publish and copy this build into the cache as the default; stops a previous link
+pnpm run build           # build only, or publish again if the checkout was last built with link
+facet runtime publish . [--link | --install]   # what those builds run, through the package's runtime:link / runtime:install script
+```
+
+Publishing removes the earlier builds of that checkout that no render or editor session is reading. gavel previews with the same chain: its `facet` runtime selector runs `facet runtime resolve --json` and loads each library from the root that owns it.
+
+The composed graph and `node_modules` for each chain are written once to `graphs/<chain id>/` in the shared cache and reused. Every runtime in a chain is an immutable build, so a new build, a changed default or a different shipped runtime produces a new chain id; the render cache of `facet serve` is keyed on it too. Tools such as Vite, Tailwind and the dependency compiler always come from the shipped runtime, because they belong to the CLI rather than to a library version.
+
+The runtime contract is a number shared by CLIs and runtimes. Runtimes built before contracts existed have none, and must be rebuilt or reinstalled.
 
 ## Named runtimes
 
@@ -114,7 +155,7 @@ The tracked verification fixture covers cache identity and concurrency, independ
 gavel fixtures cli/test/runtime-cache.fixture.yaml
 ```
 
-Each install includes distinct dependency layers for Node SSR and the browser. Templates can import public Clicky UI and Facet components and browser-compatible exports such as `@flanksource/icons/mi` without declaring them. Clicky UI supplies the version when both libraries expose a package. Use `--skip-modules` to render exclusively with the shipped runtime. With ordinary rendering, declare any new packages in the project’s `package.json`; Facet installs just those additions. Named runtimes also expose their template imports to `gavel edit --facet-runtime`. Rebuild an existing named runtime to pick up the expanded exports.
+Node SSR and browser rendering share the installed dependency graph. Node resolves scoped imports to the same files the browser runtime serves. Templates can import public Clicky UI and Facet components and browser-compatible exports such as `@flanksource/icons/mi` without declaring them. Clicky UI supplies the version when both libraries expose a package. Use `--skip-modules` to render exclusively with the shipped runtime. With ordinary rendering, declare new packages in the project’s `package.json` so Facet can install them. Named runtimes also expose their template imports to `gavel edit --facet-runtime`.
 
 Custom compiled generations include the resolved lockfile, compiler implementation, target, ABI, requested exports and library inputs in their identity and validation. Changed library code publishes a new generation while existing readers retain the old one. Named runtime builds index each layer against its installed dependency graph before publication.
 
@@ -152,7 +193,7 @@ These artifact builds do not publish to npm or rebuild the installed runtime arc
 
 ## HTML exports
 
-`facet html` exports a live document by default. The file contains the template source, its local imports and assets, and the input data. When the recipient opens the file, the versioned page runtime from unpkg resolves the declared packages, compiles the embedded files in the browser, and renders the document. Share live exports only with recipients who should have access to the source and input data.
+`facet html` exports a live document by default. With a clean npm runtime, the HTML contains the template source, its local imports and assets, and the input data. When the recipient opens the file, the versioned page runtime from unpkg resolves the declared packages, compiles the embedded files in the browser, and renders the document. Share live exports only with recipients who should have access to the source and input data.
 
 ```sh
 facet html Report.tsx --data report.json -o report.html
@@ -162,11 +203,11 @@ facet html Report.tsx --data report.json --bundle -o report.html
 
 `--inline` renders a static snapshot with inline styles. Use it with `--allow` to redact fields. `--bundle` emits live HTML and a sibling `report.js` containing the template and page runtime. Distribute both files together. Any external fonts or images the template itself references still need to be reachable.
 
-Exports made with `--runtime` or `--dev` link to the runtime script and browser package distribution served by the matching Facet build at `http://localhost:3010` by default. Run `facet serve` with that build and runtime selection. Use `--runtime-origin` for a different address, such as a shared development server. Recipients must be able to reach the selected origin.
+Facet automatically bundles live exports when the default runtime or the runtime selected by `--runtime` is local, linked, dirty, or lacks a published browser document runtime. This includes `--dev` and local package overrides. With a clean npm runtime, use `--runtime-origin` to link from another Facet server running the same package versions. Recipients must be able to reach that server.
 
 ```sh
-facet --dev serve --port 3010
-facet --dev html Report.tsx --data report.json --runtime-origin http://localhost:3010 -o report.html
+facet --dev html Report.tsx --data report.json -o report.html
+facet html Report.tsx --runtime facet --data report.json -o report.html
 ```
 
 With `--facet-url`, the server prepares the export. Direct API calls with `format: html` produce a snapshot by default. Set `htmlMode: linked` for a live document, or `htmlMode: bundle` on `/render` to get `{html, script}` and write the script beside the HTML using the matching basename.

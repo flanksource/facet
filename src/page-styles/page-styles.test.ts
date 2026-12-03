@@ -44,7 +44,6 @@ describe('page-styles', () => {
       'tailwindcss/theme.css',
       'tailwindcss/preflight.css',
       'tailwindcss/utilities.css',
-      '@tailwindcss/typography',
       '@flanksource/clicky-ui/tailwind-preset',
     ]);
     expect(recipe.entry).toBe([
@@ -52,7 +51,6 @@ describe('page-styles', () => {
       '@import "tailwindcss/utilities.css" layer(utilities) source(none);',
       recipe.theme,
       '@config "@flanksource/facet/tailwind-preset";',
-      '@plugin "@tailwindcss/typography";',
       '',
     ].join('\n'));
     expect(recipe.entry).not.toMatch(/@import ['"]\.|facet\.css|data-facet-canvas/);
@@ -88,7 +86,8 @@ describe('page-styles', () => {
     expect(css).toMatch(/\.bg-flanksource-dark\s*{\s*background-color:\s*var\(--facet-brand-dark\)/);
     expect(css).toMatch(/\.max-w-a4\s*{\s*max-width:\s*var\(--facet-page-a4\)/);
     expect(css).toMatch(/\.bg-primary\s*{\s*background-color:\s*var\(--primary\)/);
-    expect(css).toContain('.prose');
+    // .prose ships in the base stylesheet; compiling it here would outrank facet's overrides from the utilities layer.
+    expect(css).not.toContain('.prose');
     expect(css).not.toContain('data-facet-canvas');
     expect(css).not.toContain('box-sizing');
   });
