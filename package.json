@@ -1,6 +1,6 @@
 {
   "name": "@flanksource/facet",
-  "version": "0.1.80",
+  "version": "0.1.81",
   "description": "Build beautiful HTML, PDF, and PNG output from React templates",
   "type": "module",
   "sideEffects": [
