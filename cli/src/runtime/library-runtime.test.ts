@@ -22,18 +22,19 @@ const version = '2.0.0';
 
 /**
  * A built Facet checkout: its fragment lists its own entry, a direct dependency (clsx, resolvable from the
- * checkout) and a transitive one that pnpm keeps only in its virtual store (d3-array).
+ * checkout) and a transitive one that pnpm keeps only in its virtual store (fixture-transitive). Lookups walk up
+ * parent directories as Node does, so the transitive package must not be one the repo itself installs.
  */
 function facetCheckout(options: { tamper?: boolean } = {}) {
   const checkout = join(scratch, 'facet');
   const files = {
     [`${facet}@${version}/dist/index.js`]: 'export const facet = true;',
     'clsx@2.1.1/dist/clsx.mjs': 'export default function clsx() {}',
-    'd3-array@3.2.4/src/index.js': 'export const max = Math.max;',
+    'fixture-transitive@3.2.4/src/index.js': 'export const max = Math.max;',
   };
   const fragment = {
     fragment: 1, name: facet, imports: { [facet]: `${facet}@${version}/dist/index.js` },
-    scopes: { [`${facet}@${version}/`]: { clsx: 'clsx@2.1.1/dist/clsx.mjs', 'd3-array': 'd3-array@3.2.4/src/index.js' } },
+    scopes: { [`${facet}@${version}/`]: { clsx: 'clsx@2.1.1/dist/clsx.mjs', 'fixture-transitive': 'fixture-transitive@3.2.4/src/index.js' } },
     remaps: {}, aliases: {}, inherits: ['react'], integrity: Object.fromEntries(Object.entries(files).map(([url, code]) => [url, sha384(code)])),
   };
   write(join(checkout, 'package.json'), JSON.stringify({ name: facet, version, dependencies: { clsx: '^2.1.1' }, peerDependencies: { [clicky]: '^1.0.0' } }));
@@ -44,14 +45,14 @@ function facetCheckout(options: { tamper?: boolean } = {}) {
   // pnpm's layout: each package lives in a store directory beside links to its own dependencies.
   const store = join(scratch, 'store');
   const clsx = join(store, 'clsx@2.1.1/node_modules/clsx');
-  write(join(clsx, 'package.json'), JSON.stringify({ name: 'clsx', version: '2.1.1', license: 'MIT', dependencies: { 'd3-array': '^3.2.0' } }));
+  write(join(clsx, 'package.json'), JSON.stringify({ name: 'clsx', version: '2.1.1', license: 'MIT', dependencies: { 'fixture-transitive': '^3.2.0' } }));
   write(join(clsx, 'LICENSE'), 'clsx license');
   write(join(clsx, 'dist/clsx.mjs'), files['clsx@2.1.1/dist/clsx.mjs']);
   write(join(clsx, 'dist/unused.mjs'), 'not part of the runtime');
-  const d3 = join(store, 'd3-array@3.2.4/node_modules/d3-array');
-  write(join(d3, 'package.json'), JSON.stringify({ name: 'd3-array', version: '3.2.4' }));
-  write(join(d3, 'src/index.js'), files['d3-array@3.2.4/src/index.js']);
-  symlinkSync(d3, join(store, 'clsx@2.1.1/node_modules/d3-array'));
+  const d3 = join(store, 'fixture-transitive@3.2.4/node_modules/fixture-transitive');
+  write(join(d3, 'package.json'), JSON.stringify({ name: 'fixture-transitive', version: '3.2.4' }));
+  write(join(d3, 'src/index.js'), files['fixture-transitive@3.2.4/src/index.js']);
+  symlinkSync(d3, join(store, 'clsx@2.1.1/node_modules/fixture-transitive'));
   mkdirSync(join(checkout, 'node_modules'), { recursive: true });
   symlinkSync(clsx, join(checkout, 'node_modules/clsx'));
   return checkout;
@@ -73,14 +74,14 @@ describe('buildLibraryRuntime', () => {
       packages: Object.keys(layers.browserPackages).sort(),
       catalog: Object.keys(layers.browserCatalog.imports).length,
       facet: graph.files[graph.map.imports[facet]!]!.startsWith(`${realpathSync(out)}/`),
-      d3: readFileSync(graph.files[`/npm/d3-array@3.2.4/src/index.js`]!, 'utf8'),
+      d3: readFileSync(graph.files[`/npm/fixture-transitive@3.2.4/src/index.js`]!, 'utf8'),
       unusedCopied: existsSync(join(out, layers.browserPackages['clsx@2.1.1']!.path, 'dist/unused.mjs')),
       license: existsSync(join(out, layers.browserPackages['clsx@2.1.1']!.path, 'LICENSE')),
       styles: existsSync(join(out, 'node_modules', facet, 'dist/styles.css')),
       layersFile: existsSync(join(out, layersFile)),
     }).toEqual({
       versions: { [facet]: version },
-      packages: [`${facet}@${version}`, 'clsx@2.1.1', 'd3-array@3.2.4'],
+      packages: [`${facet}@${version}`, 'clsx@2.1.1', 'fixture-transitive@3.2.4'],
       catalog: 0,
       facet: true,
       d3: 'export const max = Math.max;',
@@ -98,10 +99,10 @@ describe('buildLibraryRuntime', () => {
 
   it('names the package it cannot find among the installed dependencies', async () => {
     const checkout = facetCheckout();
-    rmSync(join(scratch, 'store/clsx@2.1.1/node_modules/d3-array'));
+    rmSync(join(scratch, 'store/clsx@2.1.1/node_modules/fixture-transitive'));
 
     await expect(buildLibraryRuntime({ checkout, out: join(scratch, 'runtime') }))
-      .rejects.toThrow(`d3-array@3.2.4 is in ${facet}'s import map but not installed in ${checkout}; run pnpm install there`);
+      .rejects.toThrow(`fixture-transitive@3.2.4 is in ${facet}'s import map but not installed in ${checkout}; run pnpm install there`);
   });
 
   it("publishes each build into the checkout's store, prunes the one it replaces, and can link the cache default to it", async () => {
