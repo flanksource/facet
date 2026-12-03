@@ -1,0 +1,1912 @@
+[
+  {
+    "type": "box",
+    "id": "box/outlined",
+    "label": "box/outlined",
+    "description": "Default component",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/header",
+    "label": "box/header",
+    "description": "Component with a role colour",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/tinted",
+    "label": "box/tinted",
+    "description": "Light fill, no header",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/card",
+    "label": "box/card",
+    "description": "White card on a tinted zone",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/dashed",
+    "label": "box/dashed",
+    "description": "Planned, optional or phase 2",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/stacked",
+    "label": "box/stacked",
+    "description": "An outside party",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/chip-dark",
+    "label": "box/chip-dark",
+    "description": "The one hub everything meets",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/pill",
+    "label": "box/pill",
+    "description": "Small node, member or tag",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/tile",
+    "label": "box/tile",
+    "description": "Icon-first square",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/accent",
+    "label": "box/accent",
+    "description": "Left stripe marks the role",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/borderless",
+    "label": "box/borderless",
+    "description": "Icon + label row inside a zone",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/ghost",
+    "label": "box/ghost",
+    "description": "Out of scope or removed",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/round",
+    "label": "box/round",
+    "description": "Soft corners; product and marketing figures",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "box",
+    "id": "box/square",
+    "label": "box/square",
+    "description": "Hard corners; spec sheets, blueprints, dense grids",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxStyles"
+    ],
+    "section": "box-styles"
+  },
+  {
+    "type": "role",
+    "id": "role/new",
+    "label": "role/new",
+    "description": "New in this change",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "role",
+    "id": "role/existing",
+    "label": "role/existing",
+    "description": "Already in the estate",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "role",
+    "id": "role/external",
+    "label": "role/external",
+    "description": "Outside our control",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "role",
+    "id": "role/security",
+    "label": "role/security",
+    "description": "Identity, policy, secrets",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "role",
+    "id": "role/store",
+    "label": "role/store",
+    "description": "Data at rest",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "role",
+    "id": "role/action",
+    "label": "role/action",
+    "description": "Queues, jobs, actions",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "role",
+    "id": "role/cloud",
+    "label": "role/cloud",
+    "description": "Cloud and edge services",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "role",
+    "id": "role/muted",
+    "label": "role/muted",
+    "description": "Context, out of focus",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxColors"
+    ],
+    "section": "box-colors"
+  },
+  {
+    "type": "tone",
+    "id": "tone/mono",
+    "label": "tone/mono",
+    "description": "Neutral ink only; context and print",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "tone",
+    "id": "tone/monotone",
+    "label": "tone/monotone",
+    "description": "One hue in tints and shades",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "tone",
+    "id": "tone/duo",
+    "label": "tone/duo",
+    "description": "Neutral ink plus one accent hue",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "tone",
+    "id": "tone/tri-tone",
+    "label": "tone/tri-tone",
+    "description": "Ink, a role hue and a second accent",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "tone",
+    "id": "tone/outline",
+    "label": "tone/outline",
+    "description": "White body; only the border carries the hue",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "tone",
+    "id": "tone/solid",
+    "label": "tone/solid",
+    "description": "Saturated fill, white text; one per diagram",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "tone",
+    "id": "tone/dark",
+    "label": "tone/dark",
+    "description": "Dark fill, light ink, accent subtitle",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "tone",
+    "id": "tone/muted",
+    "label": "tone/muted",
+    "description": "Washed out; context, out of focus",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTones"
+    ],
+    "section": "box-tones"
+  },
+  {
+    "type": "box-density",
+    "id": "box-density/glyph",
+    "label": "box-density/glyph",
+    "description": "Icon only, for repeated members",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxDensities"
+    ],
+    "section": "box-density"
+  },
+  {
+    "type": "box-density",
+    "id": "box-density/label",
+    "label": "box-density/label",
+    "description": "Name only",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxDensities"
+    ],
+    "section": "box-density"
+  },
+  {
+    "type": "box-density",
+    "id": "box-density/label-detail",
+    "label": "box-density/label-detail",
+    "description": "Name plus one fact",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxDensities"
+    ],
+    "section": "box-density"
+  },
+  {
+    "type": "box-density",
+    "id": "box-density/tagged",
+    "label": "box-density/tagged",
+    "description": "Adds chips for kinds or tech",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxDensities"
+    ],
+    "section": "box-density"
+  },
+  {
+    "type": "box-density",
+    "id": "box-density/listed",
+    "label": "box-density/listed",
+    "description": "Members as rows",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxDensities"
+    ],
+    "section": "box-density"
+  },
+  {
+    "type": "box-density",
+    "id": "box-density/detailed",
+    "label": "box-density/detailed",
+    "description": "Field table, for spec figures only",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxDensities"
+    ],
+    "section": "box-density"
+  },
+  {
+    "type": "tags",
+    "id": "tags/chips",
+    "label": "tags/chips",
+    "description": "Chips under the detail line",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "tags",
+    "id": "tags/inline",
+    "label": "tags/inline",
+    "description": "Badge beside the title",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "tags",
+    "id": "tags/corner",
+    "label": "tags/corner",
+    "description": "Badge on the top-right edge",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "tags",
+    "id": "tags/logo",
+    "label": "tags/logo",
+    "description": "Technology as a logo, not text",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "tags",
+    "id": "tags/footer",
+    "label": "tags/footer",
+    "description": "Mono metadata line",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "tags",
+    "id": "tags/header",
+    "label": "tags/header",
+    "description": "Tag in the header bar",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "tags",
+    "id": "tags/edge",
+    "label": "tags/edge",
+    "description": "Tag sitting on the top border",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "tags",
+    "id": "tags/icons",
+    "label": "tags/icons",
+    "description": "Icon-only facts with a legend",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#BoxTagVariants"
+    ],
+    "section": "box-tags"
+  },
+  {
+    "type": "line",
+    "id": "line/solid",
+    "label": "line/solid",
+    "description": "Synchronous call or data",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/dashed",
+    "label": "line/dashed",
+    "description": "Async, optional or revoke",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/dotted",
+    "label": "line/dotted",
+    "description": "Batch or derived",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/thick",
+    "label": "line/thick",
+    "description": "The primary path",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/both",
+    "label": "line/both",
+    "description": "Request and response pair",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/plain",
+    "label": "line/plain",
+    "description": "Association, no direction",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/orthogonal",
+    "label": "line/orthogonal",
+    "description": "Right angles, dense layouts",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/curved",
+    "label": "line/curved",
+    "description": "Detours around an obstacle",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "line",
+    "id": "line/bus",
+    "label": "line/bus",
+    "description": "Many sources combed into one",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "head",
+    "id": "head/open",
+    "label": "head/open",
+    "description": "Lighter arrowhead",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "head",
+    "id": "head/dot",
+    "label": "head/dot",
+    "description": "Attachment or subscription",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "head",
+    "id": "head/diamond",
+    "label": "head/diamond",
+    "description": "Ownership or composition",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineStyles"
+    ],
+    "section": "line-styles"
+  },
+  {
+    "type": "flow",
+    "id": "flow/data",
+    "label": "flow/data",
+    "description": "Primary data path",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "flow",
+    "id": "flow/control",
+    "label": "flow/control",
+    "description": "Commands and API calls",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "flow",
+    "id": "flow/policy",
+    "label": "flow/policy",
+    "description": "Sensitive, identity, secrets",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "flow",
+    "id": "flow/async",
+    "label": "flow/async",
+    "description": "Queues and batch",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "flow",
+    "id": "flow/context",
+    "label": "flow/context",
+    "description": "Background, out of focus",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "flow",
+    "id": "flow/error",
+    "label": "flow/error",
+    "description": "Failure or exception path",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "label",
+    "id": "label/plain",
+    "label": "label/plain",
+    "description": "Text on the line",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "label",
+    "id": "label/pill",
+    "label": "label/pill",
+    "description": "Rounded, for busy canvases",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "label",
+    "id": "label/box",
+    "label": "label/box",
+    "description": "Boxed, for boundary crossings",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "label",
+    "id": "label/step",
+    "label": "label/step",
+    "description": "Numbered sequence",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "label",
+    "id": "label/verb",
+    "label": "label/verb",
+    "description": "Uppercase verb",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineColors"
+    ],
+    "section": "line-colors"
+  },
+  {
+    "type": "line-density",
+    "id": "line-density/bare",
+    "label": "line-density/bare",
+    "description": "Endpoints say it all",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineDensities"
+    ],
+    "section": "line-density"
+  },
+  {
+    "type": "line-density",
+    "id": "line-density/verb",
+    "label": "line-density/verb",
+    "description": "What happens",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineDensities"
+    ],
+    "section": "line-density"
+  },
+  {
+    "type": "line-density",
+    "id": "line-density/protocol",
+    "label": "line-density/protocol",
+    "description": "Verb plus transport",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineDensities"
+    ],
+    "section": "line-density"
+  },
+  {
+    "type": "line-density",
+    "id": "line-density/step",
+    "label": "line-density/step",
+    "description": "Order matters",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineDensities"
+    ],
+    "section": "line-density"
+  },
+  {
+    "type": "line-density",
+    "id": "line-density/condition",
+    "label": "line-density/condition",
+    "description": "Only sometimes",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineDensities"
+    ],
+    "section": "line-density"
+  },
+  {
+    "type": "line-density",
+    "id": "line-density/payload",
+    "label": "line-density/payload",
+    "description": "What travels, for data flows",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/boxes-and-lines.tsx#LineDensities"
+    ],
+    "section": "line-density"
+  },
+  {
+    "type": "interface",
+    "id": "interface/https",
+    "label": "interface/https",
+    "description": "HTTP request over TLS · client → server",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolInterfaces"
+    ],
+    "section": "protocol-interfaces"
+  },
+  {
+    "type": "interface",
+    "id": "interface/grpc",
+    "label": "interface/grpc",
+    "description": "Unary or streaming RPC; show the direction · client → server",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolInterfaces"
+    ],
+    "section": "protocol-interfaces"
+  },
+  {
+    "type": "interface",
+    "id": "interface/graphql",
+    "label": "interface/graphql",
+    "description": "Query or mutation over HTTP · client → server",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolInterfaces"
+    ],
+    "section": "protocol-interfaces"
+  },
+  {
+    "type": "interface",
+    "id": "interface/amqp",
+    "label": "interface/amqp",
+    "description": "Publish through a messaging protocol · messaging",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolInterfaces"
+    ],
+    "section": "protocol-interfaces"
+  },
+  {
+    "type": "interface",
+    "id": "interface/sql",
+    "label": "interface/sql",
+    "description": "Database interface, not a network transport · database",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolInterfaces"
+    ],
+    "section": "protocol-interfaces"
+  },
+  {
+    "type": "interface",
+    "id": "interface/oidc",
+    "label": "interface/oidc",
+    "description": "OpenID Connect identity interaction · client → server",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolInterfaces"
+    ],
+    "section": "protocol-interfaces"
+  },
+  {
+    "type": "flow",
+    "id": "flow/request",
+    "label": "flow/request",
+    "description": "Request direction; response omitted · client → server",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolFlows"
+    ],
+    "section": "protocol-flows"
+  },
+  {
+    "type": "flow",
+    "id": "flow/websocket",
+    "label": "flow/websocket",
+    "description": "Both peers can send messages · client ↔ server",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolFlows"
+    ],
+    "section": "protocol-flows"
+  },
+  {
+    "type": "flow",
+    "id": "flow/sse",
+    "label": "flow/sse",
+    "description": "Client starts the request; events flow server to client · messaging",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolFlows"
+    ],
+    "section": "protocol-flows"
+  },
+  {
+    "type": "flow",
+    "id": "flow/webhook",
+    "label": "flow/webhook",
+    "description": "Producer sends an event over HTTPS POST · client → server",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolFlows"
+    ],
+    "section": "protocol-flows"
+  },
+  {
+    "type": "flow",
+    "id": "flow/publish",
+    "label": "flow/publish",
+    "description": "Subscriber receives events on a separate flow · messaging",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolFlows"
+    ],
+    "section": "protocol-flows"
+  },
+  {
+    "type": "flow",
+    "id": "flow/subscription",
+    "label": "flow/subscription",
+    "description": "GraphQL subscription events; transport can be WS or SSE · messaging",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ProtocolFlows"
+    ],
+    "section": "protocol-flows"
+  },
+  {
+    "type": "element",
+    "id": "element/actors-agents",
+    "label": "element/actors-agents",
+    "description": "People and agents have distinct responsibilities",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "element",
+    "id": "element/api-service",
+    "label": "element/api-service",
+    "description": "An external interface and its service",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "element",
+    "id": "element/data-messaging",
+    "label": "element/data-messaging",
+    "description": "A broker and a store are separate components",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "element",
+    "id": "element/delivery",
+    "label": "element/delivery",
+    "description": "Delivery components can be owned independently",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "security",
+    "id": "security/authentication",
+    "label": "security/authentication",
+    "description": "Identity provider and identity validation",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "security",
+    "id": "security/authorization",
+    "label": "security/authorization",
+    "description": "Decision and enforcement protect a resource",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "boundary",
+    "id": "boundary/provider",
+    "label": "boundary/provider",
+    "description": "Hosted SaaS: provider operates shared services",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "boundary",
+    "id": "boundary/customer",
+    "label": "boundary/customer",
+    "description": "Self-hosted SaaS: customer operates the app",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/protocols-and-elements.tsx#ArchitectureElements"
+    ],
+    "section": "architecture-elements"
+  },
+  {
+    "type": "authorization",
+    "id": "authorization/rbac",
+    "label": "authorization/rbac",
+    "description": "An assigned role maps the analyst to an action on a scoped resource.",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/authorization.tsx#AuthorizationModels"
+    ],
+    "section": "authorization-models"
+  },
+  {
+    "type": "authorization",
+    "id": "authorization/abac",
+    "label": "authorization/abac",
+    "description": "The PDP uses subject, resource, action and environment inputs; the service enforces its decision.",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/authorization.tsx#AuthorizationModels"
+    ],
+    "section": "authorization-models"
+  },
+  {
+    "type": "authorization",
+    "id": "authorization/decentralized",
+    "label": "authorization/decentralized",
+    "description": "Two independent authorities distribute policies to local PDPs; each service enforces its own decision.",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/authorization.tsx#AuthorizationModels"
+    ],
+    "section": "authorization-models"
+  },
+  {
+    "type": "authorization",
+    "id": "authorization/delegated",
+    "label": "authorization/delegated",
+    "description": "The issuer exchanges a scoped token; the service checks the distinct subject and actor, audience and scope.",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/authorization.tsx#AuthorizationModels"
+    ],
+    "section": "authorization-models"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/plain",
+    "label": "canvas/plain",
+    "description": "White; the default for print",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/paper",
+    "label": "canvas/paper",
+    "description": "Warm off-white",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/dots",
+    "label": "canvas/dots",
+    "description": "Dot grid; sketch or whiteboard feel",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/grid",
+    "label": "canvas/grid",
+    "description": "Blueprint line grid",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/tint",
+    "label": "canvas/tint",
+    "description": "Soft grey card, figures in prose",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/wash",
+    "label": "canvas/wash",
+    "description": "Light gradient, product pages",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/night",
+    "label": "canvas/night",
+    "description": "Dark grid; slides and heroes",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "canvas",
+    "id": "canvas/transparent",
+    "label": "canvas/transparent",
+    "description": "Inherits the page; never for PNG",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasBackgrounds"
+    ],
+    "section": "canvas-backgrounds"
+  },
+  {
+    "type": "frame",
+    "id": "frame/none",
+    "label": "frame/none",
+    "description": "Bleeds into the page; inline figures",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasFrames"
+    ],
+    "section": "canvas-frames"
+  },
+  {
+    "type": "frame",
+    "id": "frame/card",
+    "label": "frame/card",
+    "description": "Rounded border, optional shadow",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasFrames"
+    ],
+    "section": "canvas-frames"
+  },
+  {
+    "type": "frame",
+    "id": "frame/figure",
+    "label": "frame/figure",
+    "description": "Grey card with a numbered caption below",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasFrames"
+    ],
+    "section": "canvas-frames"
+  },
+  {
+    "type": "frame",
+    "id": "frame/titled",
+    "label": "frame/titled",
+    "description": "Title bar and tag above the canvas",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasFrames"
+    ],
+    "section": "canvas-frames"
+  },
+  {
+    "type": "frame",
+    "id": "frame/crop",
+    "label": "frame/crop",
+    "description": "Corner crop marks, reference drawing",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasFrames"
+    ],
+    "section": "canvas-frames"
+  },
+  {
+    "type": "frame",
+    "id": "frame/footer",
+    "label": "frame/footer",
+    "description": "Uppercase title bottom-left",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#CanvasFrames"
+    ],
+    "section": "canvas-frames"
+  },
+  {
+    "type": "container",
+    "id": "container/zone",
+    "label": "container/zone",
+    "description": "Tinted group of members",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/boundary",
+    "label": "container/boundary",
+    "description": "Trust or network edge",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/binding",
+    "label": "container/binding",
+    "description": "Solid: owns its children",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/region",
+    "label": "container/region",
+    "description": "Cloud account or region",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/header",
+    "label": "container/header",
+    "description": "Box-like group with a bar",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/panel",
+    "label": "container/panel",
+    "description": "Grey panel, part of an app",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/frame",
+    "label": "container/frame",
+    "description": "What you deploy",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/exception",
+    "label": "container/exception",
+    "description": "Off the happy path",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/lane",
+    "label": "container/lane",
+    "description": "Horizontal: one party per lane",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/column",
+    "label": "container/column",
+    "description": "Vertical: one stage per column",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/card-group",
+    "label": "container/card-group",
+    "description": "White cards on a tint",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/accent",
+    "label": "container/accent",
+    "description": "Left stripe marks the role",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "container",
+    "id": "container/nested",
+    "label": "container/nested",
+    "description": "Region › network › subnet",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerStyles"
+    ],
+    "section": "container-styles"
+  },
+  {
+    "type": "zone",
+    "id": "zone/new",
+    "label": "zone/new",
+    "description": "Container in the new role (new in this change): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "zone",
+    "id": "zone/existing",
+    "label": "zone/existing",
+    "description": "Container in the existing role (already in the estate): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "zone",
+    "id": "zone/external",
+    "label": "zone/external",
+    "description": "Container in the external role (outside our control): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "zone",
+    "id": "zone/security",
+    "label": "zone/security",
+    "description": "Container in the security role (identity, policy, secrets): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "zone",
+    "id": "zone/store",
+    "label": "zone/store",
+    "description": "Container in the store role (data at rest): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "zone",
+    "id": "zone/action",
+    "label": "zone/action",
+    "description": "Container in the action role (queues, jobs, actions): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "zone",
+    "id": "zone/cloud",
+    "label": "zone/cloud",
+    "description": "Container in the cloud role (cloud and edge services): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "zone",
+    "id": "zone/muted",
+    "label": "zone/muted",
+    "description": "Container in the muted role (context, out of focus): light tint or coloured edge so the boxes inside stay readable",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerColors"
+    ],
+    "section": "container-colors"
+  },
+  {
+    "type": "container-density",
+    "id": "container-density/unlabelled",
+    "label": "container-density/unlabelled",
+    "description": "Bare tinted region with no name; grouping only, nobody crosses it",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerDensities"
+    ],
+    "section": "container-density"
+  },
+  {
+    "type": "container-density",
+    "id": "container-density/tag",
+    "label": "container-density/tag",
+    "description": "Dashed boundary with a short mono tag on its edge",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerDensities"
+    ],
+    "section": "container-density"
+  },
+  {
+    "type": "container-density",
+    "id": "container-density/titled",
+    "label": "container-density/titled",
+    "description": "Tinted region with a title and one detail line; a named boundary",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerDensities"
+    ],
+    "section": "container-density"
+  },
+  {
+    "type": "container-density",
+    "id": "container-density/members",
+    "label": "container-density/members",
+    "description": "Titled region listing its members as rows; only when the container is the subject",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerDensities"
+    ],
+    "section": "container-density"
+  },
+  {
+    "type": "container-density",
+    "id": "container-density/footer",
+    "label": "container-density/footer",
+    "description": "Titled region with members and a footer fact such as replicas or zones; only when the container is the subject",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ContainerDensities"
+    ],
+    "section": "container-density"
+  },
+  {
+    "type": "actor",
+    "id": "actor/figure",
+    "label": "actor/figure",
+    "description": "Icon above a label",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor",
+    "id": "actor/avatar",
+    "label": "actor/avatar",
+    "description": "Initials in a circle",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor",
+    "id": "actor/stacked",
+    "label": "actor/stacked",
+    "description": "An outside party",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor",
+    "id": "actor/pill",
+    "label": "actor/pill",
+    "description": "Inline, in a lane or list",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor",
+    "id": "actor/cursor",
+    "label": "actor/cursor",
+    "description": "Who did this step",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor",
+    "id": "actor/agent",
+    "label": "actor/agent",
+    "description": "An AI agent",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor",
+    "id": "actor/group",
+    "label": "actor/group",
+    "description": "A role, many people",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor",
+    "id": "actor/identity",
+    "label": "actor/identity",
+    "description": "A workload identity",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorStyles"
+    ],
+    "section": "actor-styles"
+  },
+  {
+    "type": "actor-role",
+    "id": "actor-role/human",
+    "label": "actor-role/human",
+    "description": "Starts work",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorColors"
+    ],
+    "section": "actor-colors"
+  },
+  {
+    "type": "actor-role",
+    "id": "actor-role/approver",
+    "label": "actor-role/approver",
+    "description": "Decides, never executes",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorColors"
+    ],
+    "section": "actor-colors"
+  },
+  {
+    "type": "actor-role",
+    "id": "actor-role/agent",
+    "label": "actor-role/agent",
+    "description": "Acts on someone's behalf",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorColors"
+    ],
+    "section": "actor-colors"
+  },
+  {
+    "type": "actor-role",
+    "id": "actor-role/service",
+    "label": "actor-role/service",
+    "description": "Automated caller",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorColors"
+    ],
+    "section": "actor-colors"
+  },
+  {
+    "type": "actor-role",
+    "id": "actor-role/external",
+    "label": "actor-role/external",
+    "description": "Outside the organisation",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorColors"
+    ],
+    "section": "actor-colors"
+  },
+  {
+    "type": "actor-role",
+    "id": "actor-role/untrusted",
+    "label": "actor-role/untrusted",
+    "description": "Unauthenticated",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorColors"
+    ],
+    "section": "actor-colors"
+  },
+  {
+    "type": "actor-density",
+    "id": "actor-density/icon",
+    "label": "actor-density/icon",
+    "description": "Actor icon only, no name",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorDensities"
+    ],
+    "section": "actor-density"
+  },
+  {
+    "type": "actor-density",
+    "id": "actor-density/name",
+    "label": "actor-density/name",
+    "description": "Actor icon with a name",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorDensities"
+    ],
+    "section": "actor-density"
+  },
+  {
+    "type": "actor-density",
+    "id": "actor-density/role",
+    "label": "actor-density/role",
+    "description": "Actor icon, name and team or role; once there is more than one person",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorDensities"
+    ],
+    "section": "actor-density"
+  },
+  {
+    "type": "actor-density",
+    "id": "actor-density/identity",
+    "label": "actor-density/identity",
+    "description": "Actor with the identity provider it signs in through; access and security figures only",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorDensities"
+    ],
+    "section": "actor-density"
+  },
+  {
+    "type": "actor-density",
+    "id": "actor-density/permissions",
+    "label": "actor-density/permissions",
+    "description": "Actor card listing its permissions; access and security figures only",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/canvas-containers-actors.tsx#ActorDensities"
+    ],
+    "section": "actor-density"
+  },
+  {
+    "type": "rail",
+    "id": "rail/vertical",
+    "label": "rail/vertical",
+    "description": "Numbered steps down the left, prose beside",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/gradient",
+    "label": "rail/gradient",
+    "description": "Night-theme rail; colour shifts with progress",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/progress",
+    "label": "rail/progress",
+    "description": "Done steps filled, the rest outlined",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/dashed",
+    "label": "rail/dashed",
+    "description": "Optional or asynchronous hand-offs",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/horizontal",
+    "label": "rail/horizontal",
+    "description": "Stepper across the top of a figure",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/chevron",
+    "label": "rail/chevron",
+    "description": "Stages as arrowed segments",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/timeline",
+    "label": "rail/timeline",
+    "description": "Dated ticks; when matters more than order",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/lettered",
+    "label": "rail/lettered",
+    "description": "Parallel paths: A, B, C instead of 1, 2, 3",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailStyles"
+    ],
+    "section": "rail-styles"
+  },
+  {
+    "type": "callout",
+    "id": "callout/marker",
+    "label": "callout/marker",
+    "description": "Numbered dot; the note lives in the caption",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "callout",
+    "id": "callout/leader",
+    "label": "callout/leader",
+    "description": "Card joined by a leader line",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "callout",
+    "id": "callout/exploded",
+    "label": "callout/exploded",
+    "description": "Detail pulled out beside the subject, elbow leader",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "callout",
+    "id": "callout/edge-tag",
+    "label": "callout/edge-tag",
+    "description": "Short tag sitting on the target's border",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "callout",
+    "id": "callout/bubble",
+    "label": "callout/bubble",
+    "description": "Speech bubble for a person or agent's comment",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "step-callout",
+    "id": "step-callout/badge",
+    "label": "step-callout/badge",
+    "description": "Step number on the box itself",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "step-callout",
+    "id": "step-callout/banner",
+    "label": "step-callout/banner",
+    "description": "Step label bar above the scene",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "step-callout",
+    "id": "step-callout/note",
+    "label": "step-callout/note",
+    "description": "Numbered note under the figure, tied by its marker",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#CalloutStyles"
+    ],
+    "section": "callout-styles"
+  },
+  {
+    "type": "rail",
+    "id": "rail/step",
+    "label": "rail/step",
+    "description": "Numbered marker on the gradient rail",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "rail",
+    "id": "rail/frame",
+    "label": "rail/frame",
+    "description": "Dashed environment or layer, mono label on the edge",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "rail",
+    "id": "rail/band",
+    "label": "rail/band",
+    "description": "Layered stack row: label, title, tiles",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "rail",
+    "id": "rail/tile",
+    "label": "rail/tile",
+    "description": "Flat square, glyph in the canvas colour",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "rail",
+    "id": "rail/tile-brand",
+    "label": "rail/tile-brand",
+    "description": "Light tile so a brand mark keeps its colours",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "rail",
+    "id": "rail/card",
+    "label": "rail/card",
+    "description": "Code or list card on the dark edge",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "rail",
+    "id": "rail/chevrons",
+    "label": "rail/chevrons",
+    "description": "Flow between tiles, no arrows",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "rail",
+    "id": "rail/window",
+    "label": "rail/window",
+    "description": "Window mock for the outcome",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailTypes"
+    ],
+    "section": "rail-types"
+  },
+  {
+    "type": "night",
+    "id": "night/canvas",
+    "label": "night/canvas",
+    "description": "Background, with a 7% slate grid",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/card",
+    "label": "night/card",
+    "description": "Card and window fill",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/edge",
+    "label": "night/edge",
+    "description": "Card borders, separators, idle bars",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/text",
+    "label": "night/text",
+    "description": "Titles; brand tile fill",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/muted",
+    "label": "night/muted",
+    "description": "Body copy, tile labels, people",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/rail",
+    "label": "night/rail",
+    "description": "Rail start and step rings",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/rail-end",
+    "label": "night/rail-end",
+    "description": "Rail gradient end",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/green",
+    "label": "night/green",
+    "description": "Base layer, your environment, success",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/purple",
+    "label": "night/purple",
+    "description": "Shared engines, runtime, the platform",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/orange",
+    "label": "night/orange",
+    "description": "The domain on top, warnings",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  },
+  {
+    "type": "night",
+    "id": "night/rail-gradient",
+    "label": "night/rail-gradient",
+    "description": "Rail line: rail to rail-end, top to bottom",
+    "references": [
+      "facet/.agents/skills/diagram-designer/examples/vocabulary/rails-and-callouts.tsx#RailColors"
+    ],
+    "section": "rail-colors"
+  }
+]

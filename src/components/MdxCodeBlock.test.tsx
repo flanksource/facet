@@ -44,6 +44,12 @@ describe('MdxCodeBlock', () => {
     expect([...container.querySelectorAll('pre span[style]')].map((span) => span.textContent)).toContain('"name"');
   });
 
+  it('preserves Mermaid source for the browser renderer', () => {
+    const source = 'flowchart LR\n  Source --> Report';
+    const { container } = render(fence('mermaid', source));
+    expect(container.querySelector('pre > code.language-mermaid')?.textContent).toBe(source);
+  });
+
   it('renders a fence without a language as plain code', () => {
     const { container } = render(<MdxCodeBlock><code>{'plain <b>text</b>\n'}</code></MdxCodeBlock>);
     expect(container.querySelector('pre')?.textContent).toBe('plain <b>text</b>');

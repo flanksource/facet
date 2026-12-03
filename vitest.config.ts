@@ -8,12 +8,15 @@ export default defineConfig({
     alias: {
       '@src': resolve(__dirname, './src'),
       '@facet': resolve(__dirname, './src/components/index.tsx'),
+      '@flanksource/facet': resolve(__dirname, './src/components/index.tsx'),
     },
+    // vocabularies/ renders the diagram-designer examples, which own a facet-managed install; resolve them against this checkout's copies.
+    dedupe: ['react', 'react-dom', '@flanksource/clicky-ui', '@flanksource/icons'],
   },
   test: {
     globals: true,
     environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}'],
-    exclude: ['node_modules/**', 'dist/**', 'cli/**'],
+    include: ['src/**/*.test.{ts,tsx}', 'vocabularies/**/*.test.{ts,tsx}'],
+    exclude: ['**/node_modules/**', '**/.facet/**', 'dist/**', 'cli/**'],
   },
 });

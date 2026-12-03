@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync }
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { repository } from '../../package.json';
-import { packageRuntime } from './build-default-runtime.js';
+import { packageRuntime, runtimeInstallManifest } from './build-default-runtime.js';
 import { runtimePlatform, runtimePlatformName } from '../src/runtime/platform.js';
 
 it('ships exact dependency versions, platform and provenance metadata without leaking install credentials', async () => {
@@ -57,4 +57,15 @@ it('bounds the layered archive and ships precompiled editors with one copy of th
   }
   const { browserCatalog } = JSON.parse(execFileSync('tar', ['-xOf', archive, './runtime-layers.json'], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }));
   expect(browserCatalog.integrity[browserCatalog.imports['@flanksource/icons/mi']]).toMatch(/^sha384-/);
+});
+
+it('pins each locally shipped library across the whole tree so nested dependents never install its registry copy', () => {
+  const manifest = { name: 'facet-runtime', dependencies: { react: '19.0.0' }, pnpm: { overrides: { rolldown: '1.0.0' } } };
+  const dependencies = { '@acme/ui': '2.0.0', react: '19.0.0' };
+  const shipped = { '@acme/ui': 'packages/acme-ui-2.0.0.tgz' };
+  expect(runtimeInstallManifest({ manifest, dependencies, shipped })).toEqual({
+    name: 'facet-runtime',
+    dependencies: { '@acme/ui': 'file:./packages/acme-ui-2.0.0.tgz', react: '19.0.0' },
+    pnpm: { overrides: { rolldown: '1.0.0', '@acme/ui': 'file:./packages/acme-ui-2.0.0.tgz' } },
+  });
 });

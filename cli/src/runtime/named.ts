@@ -8,6 +8,8 @@ import { sharedRuntimeCacheRoot } from './workspace.js';
 const namePattern = /^[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^[a-zA-Z0-9][a-zA-Z0-9.+_-]*$/;
 const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const libraryPattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const linkKeys = ['id', 'library', 'checkout', 'build'];
 const manifestFile = 'facet-runtime.json';
 
 export interface RuntimeBuildGit {
@@ -15,11 +17,19 @@ export interface RuntimeBuildGit {
   dirty: boolean;
 }
 
-interface RuntimeBuild {
+export interface RuntimeLink {
+  id: string;
+  library: string;
+  checkout: string;
+  build: string;
+}
+
+export interface RuntimeBuild {
   id: string;
   version: string;
   builtAt: string;
   git?: RuntimeBuildGit;
+  links?: RuntimeLink[];
 }
 
 interface RuntimeManifest extends RuntimeBuild {
@@ -77,6 +87,33 @@ async function withRuntimeLock<T>(root: string, run: () => T): Promise<T> {
   }
 }
 
+// checkouts: also require existing checkouts to be realpaths. Index reads skip it so a stale entry stays listable, deletable and replaceable; it applies where a runtime is published or opened.
+function validateLinks(links: unknown, source: string, options: { checkouts: boolean }): RuntimeLink[] {
+  const invalid = (reason: string) => new Error(`Invalid runtime links in ${source}: ${reason}`);
+  if (!Array.isArray(links) || links.length === 0) throw invalid('expected a non-empty array');
+  const ids = new Set<string>();
+  const libraries = new Set<string>();
+  for (const link of links as Array<Record<string, unknown> | null>) {
+    if (typeof link !== 'object' || link === null) throw invalid('expected link objects');
+    const extra = Object.keys(link).filter(key => !linkKeys.includes(key));
+    if (extra.length) throw invalid(`unknown field ${extra.join(', ')}`);
+    const { id, library, checkout, build } = link;
+    if (typeof id !== 'string' || !namePattern.test(id)) throw invalid(`invalid id ${JSON.stringify(id)}`);
+    if (typeof library !== 'string' || !libraryPattern.test(library)) throw invalid(`invalid library ${JSON.stringify(library)}`);
+    if (typeof checkout !== 'string' || !isAbsolute(checkout) || resolve(checkout) !== checkout || (options.checkouts && existsSync(checkout) && realpathSync(checkout) !== checkout)) {
+      throw invalid(`checkout for ${id} must be an absolute realpath, received ${JSON.stringify(checkout)}`);
+    }
+    if (typeof build !== 'string' || isAbsolute(build) || build.includes('\\') || build.split('/').some(segment => !segment || segment === '.' || segment === '..')) {
+      throw invalid(`build for ${id} must be a safe relative path, received ${JSON.stringify(build)}`);
+    }
+    if (ids.has(id)) throw invalid(`duplicate id ${id}`);
+    if (libraries.has(library)) throw invalid(`duplicate library ${library}`);
+    ids.add(id);
+    libraries.add(library);
+  }
+  return links as RuntimeLink[];
+}
+
 function readIndex(root: string): RuntimeBuild[] {
   const path = join(root, 'index.json');
   if (!existsSync(path)) return [];
@@ -84,6 +121,7 @@ function readIndex(root: string): RuntimeBuild[] {
   if (!Array.isArray(entries) || entries.some(entry => !idPattern.test(entry.id) || !versionPattern.test(entry.version) || !Number.isFinite(Date.parse(entry.builtAt)))) {
     throw new Error(`Invalid runtime index at ${path}`);
   }
+  for (const { links } of entries) if (links !== undefined) validateLinks(links, path, { checkouts: false });
   return entries;
 }
 
@@ -102,13 +140,14 @@ function readBuild(root: string): NamedRuntime {
   if (manifest.schema !== 1 || !namePattern.test(manifest.name) || !versionPattern.test(manifest.version) || !idPattern.test(manifest.id) || !manifest.browserPackages) {
     throw new Error(`Invalid Facet runtime manifest at ${path}`);
   }
+  if (manifest.links !== undefined) validateLinks(manifest.links, path, { checkouts: true });
   return { ...manifest, root };
 }
 
 function indexedBuild(root: string, selector: string, version?: string): RuntimeBuild {
   const entries = readIndex(root);
   const build = version === undefined ? entries[0] : entries.find(entry => entry.version === version);
-  if (!build) throw new Error(`Facet runtime ${selector} is not installed; run facet runtime build first`);
+  if (!build) throw new Error(`Facet runtime ${selector} is not installed; run facet runtime install or facet runtime build`);
   return build;
 }
 
@@ -132,10 +171,12 @@ export async function publishNamedRuntime(options: {
   name: string;
   version: string;
   git?: RuntimeBuildGit | undefined;
+  links?: RuntimeLink[] | undefined;
   prepare: (root: string) => Promise<RuntimeManifest['browserPackages']>;
 }): Promise<NamedRuntime> {
-  const { cache, name, version, git, prepare } = options;
+  const { cache, name, version, git, links, prepare } = options;
   if (parseName(`${name}@${version}`).name !== name) throw new Error(`Invalid runtime name ${name}`);
+  if (links !== undefined) validateLinks(links, `runtime ${name}@${version}`, { checkouts: true });
   mkdirSync(join(cache, 'named-runtimes'), { recursive: true });
   const root = nameRoot(canonicalStore(cache), name);
   mkdirSync(root, { recursive: true });
@@ -143,7 +184,7 @@ export async function publishNamedRuntime(options: {
   try {
     const browserPackages = await prepare(staging);
     return await withRuntimeLock(root, () => {
-      const build: RuntimeBuild = { id: randomUUID(), version, builtAt: new Date().toISOString(), ...(git && { git }) };
+      const build: RuntimeBuild = { id: randomUUID(), version, builtAt: new Date().toISOString(), ...(git && { git }), ...(links && { links }) };
       const manifest: RuntimeManifest = { schema: 1, ...build, name, platform: runtimePlatformName(), abi: process.versions.modules, browserPackages };
       const versions = readIndex(root).filter(entry => entry.version !== version);
       const versionRoot = join(root, version);

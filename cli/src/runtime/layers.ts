@@ -1,8 +1,10 @@
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { satisfies } from 'semver';
 import type { DependencyRuntime, RuntimeExport } from '@flanksource/page-runtime/build/dependencies';
 import type { RuntimeBuildProgress } from './build-progress.js';
+import { cliDependencyPath } from './cli-dependencies.js';
 
 export type RuntimeCompiler = typeof import('@flanksource/page-runtime/build/dependencies');
 export const facet = '@flanksource/facet';
@@ -43,21 +45,38 @@ export function unpackLayerManifest(input: Record<string, unknown>, versions: Re
   return { ...manifest, dependencies: extra, ...(pnpmConfig ? { pnpm: { ...pnpmConfig, overrides: filter(pnpmConfig.overrides) } } : {}), ...(overrides ? { overrides: filter(overrides as Record<string, unknown>) } : {}), ...(resolutions ? { resolutions: filter(resolutions as Record<string, unknown>) } : {}) };
 }
 
-export function snapshotTree(source: string, dest: string): void {
+function linkOrCopyFile(source: string, dest: string): void {
+  try { linkSync(source, dest); }
+  catch (error) {
+    if (!['EXDEV', 'ENOTSUP', 'EMLINK', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    copyFileSync(source, dest);
+  }
+}
+
+export function snapshotTree(source: string, dest: string, options: {
+  exclude?: readonly string[];
+  copyFile?: (source: string, dest: string) => void;
+  tree?: { source: string; dest: string };
+} = {}): void {
+  const copyFile = options.copyFile ?? linkOrCopyFile;
+  const tree = options.tree ?? { source, dest };
   mkdirSync(dest, { recursive: true });
   for (const entry of readdirSync(source, { withFileTypes: true })) {
+    if (options.exclude?.includes(entry.name)) continue;
     const from = join(source, entry.name);
     const to = join(dest, entry.name);
-    if (entry.isDirectory()) snapshotTree(from, to);
-    else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
-    else if (entry.isFile()) {
-      try { linkSync(from, to); }
-      catch (error) {
-        if (!['EXDEV', 'ENOTSUP', 'EMLINK', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-        copyFileSync(from, to);
-      }
-    }
+    if (entry.isDirectory()) snapshotTree(from, to, { copyFile, tree });
+    else if (entry.isSymbolicLink()) symlinkSync(snapshotLinkTarget(readlinkSync(from), to, tree), to);
+    else if (entry.isFile()) copyFile(from, to);
   }
+}
+
+// An absolute link into the snapshotted tree would keep pointing at the original; rebase it onto the copy.
+function snapshotLinkTarget(target: string, to: string, tree: { source: string; dest: string }): string {
+  if (!isAbsolute(target)) return target;
+  const inside = relative(tree.source, target);
+  if (inside.startsWith('..') || isAbsolute(inside)) return target;
+  return relative(dirname(to), join(tree.dest, inside));
 }
 
 export function inheritModules(baseRoot: string, root: string): void {
@@ -117,12 +136,40 @@ export function checkProjectPeers(root: string, names: string[], inherited: Reco
   }
 }
 
+function inModuleScope(path: string): boolean {
+  if (path.endsWith('.mjs')) return true;
+  if (path.endsWith('.cjs')) return false;
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    const manifest = join(dir, 'package.json');
+    if (existsSync(manifest)) return (JSON.parse(readFileSync(manifest, 'utf8')) as { type?: string }).type === 'module';
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+/**
+ * Package exports that are static scripts rather than modules: files in ES module scope with
+ * no import or export (page-runtime's `./static/*` boot.js, sw.js). They are served as classic
+ * scripts, have nothing to import, and cannot be compiled as runtime entries.
+ */
+export async function staticScriptExports(entries: Record<string, RuntimeExport>): Promise<string[]> {
+  const { parseSync } = await import(pathToFileURL(cliDependencyPath('rolldown/utils')).href) as typeof import('rolldown/utils');
+  return Object.entries(entries).filter(([, entry]) => {
+    if (!inModuleScope(entry.browser)) return false;
+    const parsed = parseSync(entry.browser, readFileSync(entry.browser, 'utf8'), { lang: 'js', sourceType: 'module' });
+    if (parsed.errors.length) throw new Error(`${entry.browser}: ${parsed.errors.map(error => error.message).join('\n')}`);
+    return !parsed.module.hasModuleSyntax;
+  }).map(([specifier]) => specifier);
+}
+
 export async function buildLayer(options: {
   root: string; name: string; api: RuntimeCompiler; discovered: Record<string, RuntimeExport>;
   versions: Record<string, string>; progress: Pick<RuntimeBuildProgress, 'detail'>;
 }): Promise<BrowserExports> {
   const { root, name, api, discovered, versions } = options;
   const entries = Object.fromEntries(Object.entries(discovered).filter(([specifier]) => !Object.hasOwn(versions, owner(specifier))));
+  const scripts = await staticScriptExports(entries);
+  if (scripts.length) options.progress.detail(`${name}: skipping ${scripts.length} static script exports (${scripts.join(', ')})`);
+  for (const specifier of scripts) delete entries[specifier];
   const supplemental = Object.fromEntries(Object.entries(entries).filter(([specifier]) => ![clicky, facet, 'react', 'react-dom', 'scheduler', 'jotai', '@tanstack/react-query'].includes(owner(specifier))));
   options.progress.detail(`${name}: checking ${Object.keys(supplemental).length} public browser exports`);
   const browser = await api.buildBrowserRuntimeExports({ root, entries: supplemental, inherited: [clicky, facet], outDir: join(root, catalogPath, name), runtimeBase: `${catalogPackage}@${catalogVersion}/${name}/` });

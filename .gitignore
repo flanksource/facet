@@ -163,6 +163,7 @@ cli/cli
 cli/src/version-generated.ts
 cmd/facet/facet-cli.tar.gz
 facet
+!vocabularies/facet/
 hack/
 *.png
 .claude/
@@ -213,3 +214,4 @@ examples/quickstart/node_modules
 !assets/brand/**/*.html
 *.docx
 /assets/brand/source/outline_text.py
+/.facet-local-build.lock

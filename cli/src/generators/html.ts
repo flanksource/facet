@@ -186,8 +186,9 @@ export async function buildLiveHTML(options: {
   const local = selectedRuntime() || process.env.FACET_DEV_ROOT;
   const origin = options.htmlRuntimeOrigin ?? (local ? `http://localhost:${process.env.FACET_PORT ?? '3010'}` : undefined);
   const source = await readHTMLSource({ ...options, dynamicStyles: options.postProcessCss });
-  const { peerDependencies } = JSON.parse(readFileSync(assetPath('package.json'), 'utf8')) as { peerDependencies: Record<string, string> };
-  const managed = { '@flanksource/facet': VERSION, '@flanksource/clicky-ui': peerDependencies['@flanksource/clicky-ui']! };
+  // The exported page loads the Clicky UI this Facet was built and tested with, not the newest its peer range accepts.
+  const { devDependencies } = JSON.parse(readFileSync(assetPath('package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+  const managed = { '@flanksource/facet': VERSION, '@flanksource/clicky-ui': devDependencies['@flanksource/clicky-ui']! };
   const profileUrl = origin ? new URL('/runtime-assets/browser/profile.json', parseDocumentRuntimeOrigin(origin)).href : undefined;
   return liveHTMLArtifact({ ...options, css, source: { ...source, managed, profileUrl }, runtimeUrl: documentRuntimeUrl(origin) });
 }

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from 'vitest';
@@ -23,8 +23,8 @@ test('pinned rendering consumes the prepared artifacts without a package manager
   const payload = installedRuntimePayload();
   try {
     const source = await materializeRuntime({ payload, archive: () => assetPath('default-runtime.tgz'), cacheRoot: join(root, 'seed'), facetVersion: payload.facetVersion });
-    const runtime = await publishNamedRuntime({ cache, name: 'test-runtime', version: 'demo', prepare: async destination => {
-      cpSync(source.root, destination, { recursive: true });
+    const runtime = await publishNamedRuntime({ cache: join(root, 'seed'), name: 'test-runtime', version: 'demo', prepare: async destination => {
+      cpSync(source.root, destination, { recursive: true, verbatimSymlinks: true });
       const path = join(destination, 'package.json');
       const manifest = JSON.parse(readFileSync(path, 'utf8'));
       manifest.dependencies['@flanksource/facet'] = 'file:./package-snapshots/facet.tgz';
@@ -32,6 +32,7 @@ test('pinned rendering consumes the prepared artifacts without a package manager
       return {};
     } });
     buildPackage({ version: payload.facetVersion, repoRoot, outDir: install, templateDir: join(repoRoot, 'cli/npm/facet-cli'), bundlePath: join(repoRoot, 'cli/dist-sea/cli.cjs') });
+    symlinkSync(join(repoRoot, 'cli/node_modules'), join(install, 'node_modules'), 'dir');
     mkdirSync(project);
     mkdirSync(bin);
     for (const name of ['pnpm', 'npm', 'corepack']) writeFileSync(join(bin, name), '#!/bin/sh\nexit 73\n', { mode: 0o755 });
@@ -40,19 +41,34 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     writeFileSync(join(project, 'package.json'), '{"dependencies":{"missing-runtime-example":"*"}}');
     const env = { ...process.env, FACET_DEV_ROOT: '', FACET_PACKAGE_PATH: join(project, 'absent'), FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
     const cli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env });
-    await expect(cli(['html', 'Missing.tsx', '--runtime', 'test-runtime', '-o', join(root, 'missing.html')]))
+    const installed = (await cli(['runtime', 'install', runtime.root])).stdout.trim();
+    rmSync(runtime.root, { recursive: true });
+    await expect(cli(['html', 'Missing.tsx', '--runtime', 'test-runtime', '--inline', '-o', join(root, 'missing.html')]))
       .rejects.toThrow('import missing-runtime-example is absent from Facet runtime test-runtime@demo');
-    for (const [index, selector] of ['test-runtime@demo', runtime.root].entries()) {
+    for (const [index, selector] of ['test-runtime@demo', installed].entries()) {
       const output = join(root, `report-${index}.html`);
-      await cli(['html', 'Page.tsx', '--runtime', selector, '--clear-cache', '--output', output]);
+      await cli(['html', 'Page.tsx', '--runtime', selector, '--clear-cache', '--inline', '--output', output]);
       expect(readFileSync(output, 'utf8')).toContain('Runtime exports example');
     }
     expect(['environments', 'compiled', 'runtimes'].filter(dir => existsSync(join(cache, dir)))).toEqual([]);
     writeFileSync(join(project, 'package.json'), '{"dependencies":{"@flanksource/icons":"0.0.0"}}');
     const installedCli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env: { ...env, FACET_PACKAGE_PATH: '' } });
+    for (const name of ['facet', 'clicky-ui'] as const) {
+      const { stdout } = await installedCli(['runtime', 'install', ...(name === 'facet' ? [] : [name])]);
+      expect(existsSync(join(stdout.trim(), 'facet-runtime.json'))).toBe(true);
+      const version = name === 'facet' ? payload.facetVersion : payload.versions['@flanksource/clicky-ui'];
+      const selector = `${name}@${version}`;
+      const output = join(root, `${name}.html`);
+      await installedCli(['html', 'Page.tsx', '--runtime', selector, '--inline', '--output', output]);
+      expect(readFileSync(output, 'utf8')).toContain('Runtime exports example');
+    }
+    const { stdout: selectors } = await installedCli(['runtime', 'list', '--selectors']);
+    expect(selectors.trim().split('\n')).toEqual([
+      `clicky-ui@${payload.versions['@flanksource/clicky-ui']}`, `facet@${payload.facetVersion}`, 'test-runtime@demo',
+    ]);
     for (const [index, flags] of [[], ['--skip-modules']].entries()) {
       const output = join(root, `installed-${index}.html`);
-      await installedCli(['html', 'Page.tsx', ...flags, '--output', output]);
+      await installedCli(['html', 'Page.tsx', ...flags, '--inline', '--output', output]);
       expect(readFileSync(output, 'utf8')).toContain('Runtime exports example');
     }
     expect(['environments', 'compiled'].filter(dir => existsSync(join(cache, dir)))).toEqual([]);

@@ -69,7 +69,12 @@ async function snapshotLocalSpecs(options: { root: string; manifest: Record<stri
   }
 }
 
-export async function buildNamedRuntime(options: { name: string; project: string; version?: string; progress: RuntimeBuildProgress }): Promise<NamedRuntime> {
+/**
+ * `managed` replaces the shipped Facet and Clicky UI versions (for example
+ * `{"@flanksource/clicky-ui": "0.3.83"}`); the runtime is then built from
+ * scratch rather than layered on the installed one, whose layers pin the shipped versions.
+ */
+export async function buildNamedRuntime(options: { name: string; project: string; version?: string; managed?: Record<string, string>; progress: RuntimeBuildProgress }): Promise<NamedRuntime> {
   const { name, progress } = options;
   const start = performance.now();
   const project = resolve(options.project);
@@ -84,17 +89,19 @@ export async function buildNamedRuntime(options: { name: string; project: string
   const git = await readBuildGit(project);
   const base = JSON.parse(readFileSync(assetPath('package.json'), 'utf8')) as ProjectPackage;
   const manifest = createDefaultModulePackageJson({ facetVersion: base.version!, facetPackage: base });
-  const clickyVersion = base.peerDependencies?.[clicky];
+  // The tested Clicky UI release; the peer range only bounds which releases `managed` may choose.
+  const clickyVersion = base.devDependencies?.[clicky];
   const oxcVersion = base.devDependencies?.['@oxc-node/core'];
   if (!clickyVersion || !oxcVersion) throw new Error('Embedded Facet package must declare Clicky UI and Oxc versions');
   const managedProject = pkg.name === facet || pkg.name === clicky;
   const facetOverride = process.env.FACET_PACKAGE_PATH;
-  const installed = !managedProject && !facetOverride ? await installedRuntime() : undefined;
+  const installed = !managedProject && !facetOverride && !options.managed ? await installedRuntime() : undefined;
   const layers = installed && readRuntimeLayers(installed.root);
   if (installed && !layers) throw new Error('The installed Facet runtime is missing its dependency layers; reinstall Facet to build project runtimes');
-  const dependencies: Record<string, string> = layers ? { ...pkg.dependencies } : { ...manifest.dependencies as Record<string, string>, [clicky]: clickyVersion, ...pkg.dependencies };
+  const dependencies: Record<string, string> = layers ? { ...pkg.dependencies } : { ...manifest.dependencies as Record<string, string>, [clicky]: clickyVersion, ...options.managed, ...pkg.dependencies };
   if (managedProject) dependencies[pkg.name!] = `link:${project}`;
-  if (facetOverride) dependencies[facet] = `file:${resolve(facetOverride)}`;
+  // A release named through `managed` is what was asked for; FACET_PACKAGE_PATH only replaces the default Facet.
+  if (facetOverride && !options.managed?.[facet]) dependencies[facet] = `file:${resolve(facetOverride)}`;
   progress.detail('Loading the Facet compiler');
   const compilerPath = await toolPath(`${compiler}/dependencies`);
   if (!layers) {

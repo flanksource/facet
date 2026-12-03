@@ -14,7 +14,28 @@
  * @returns Complete HTML document
  */
 export function combineHTMLAndCSS(html: string, css: string): string {
+  return withUtf8Charset(inlineCSS(html, css));
+}
 
+// withUtf8Charset leads the head with a utf-8 charset when the document
+// declares none: without one in its first 1024 bytes a browser decodes it as
+// windows-1252 ("·" becomes "Â·"), and the inlined CSS alone outruns that.
+function withUtf8Charset(html: string): string {
+  if (/<meta\b[^>]*\bcharset\s*=/i.test(html)) {
+    return html;
+  }
+  if (/<head\b[^>]*>/i.test(html)) {
+    return html.replace(/<head\b[^>]*>/i, (head) => `${head}\n<meta charset="utf-8">`);
+  }
+  if (/<html\b[^>]*>/i.test(html)) {
+    return html.replace(/<html\b[^>]*>/i, (open) => `${open}<head>\n<meta charset="utf-8">\n</head>`);
+  }
+  // A bare fragment: lead with the declaration, after any doctype.
+  const doctype = /^\s*<!doctype[^>]*>\s*/i.exec(html)?.[0] ?? '';
+  return `${doctype}<meta charset="utf-8">\n${html.slice(doctype.length)}`;
+}
+
+function inlineCSS(html: string, css: string): string {
   // If no CSS provided, return HTML as-is
   if (!css) {
     return html;

@@ -173,7 +173,7 @@ program
   .option('--facet-url <url>', 'Submit template renders to a Facet server (or FACET_URL)')
   .hook('preAction', async (_command, actionCommand) => {
     const runtimeAction = actionCommand.parent?.name() === 'runtime' ? actionCommand.name() : undefined;
-    if (runtimeAction === 'list') return;
+    if (runtimeAction === 'list' || runtimeAction === 'install') return;
     const flags = actionCommand.optsWithGlobals();
     if (flags.runtime !== undefined) {
       if (flags.dev || process.env.FACET_DEV_ROOT) throw new Error('--runtime cannot be combined with Facet --dev');

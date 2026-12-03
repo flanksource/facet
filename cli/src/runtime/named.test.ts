@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,12 +21,16 @@ function publish(prepare = (root: string) => writeFileSync(join(root, 'marker'),
   return publishNamedRuntime({ cache, name, version, prepare: async root => { prepare(root); return {}; } });
 }
 
-function listRuntimes(...flags: string[]) {
+function runtimeCommand(...args: string[]) {
   return run(process.execPath, [
     resolve(import.meta.dirname, '../loaders/source.mjs'),
     resolve(import.meta.dirname, '../cli.ts'),
-    'runtime', 'list', ...flags,
+    'runtime', ...args,
   ], { env: { ...process.env, FACET_CACHE_DIR: cache } });
+}
+
+function listRuntimes(...flags: string[]) {
+  return runtimeCommand('list', ...flags);
 }
 
 describe('named runtimes', () => {
@@ -116,5 +120,44 @@ describe('named runtimes', () => {
     const exported = await openNamedRuntime({ cache, selector: folder });
     expect(exported).toMatchObject({ id: original.id, name, version, root: realpathSync(folder) });
     exported.close();
+  });
+
+  it('rejects --link for a runtime folder because it only registers Facet checkouts', async () => {
+    const original = await publish();
+    await expect(runtimeCommand('install', original.root, '--link')).rejects.toThrow('--link requires a Facet checkout');
+  });
+
+  it('registers a local runtime as a copy independent of its source', async () => {
+    const original = await publish();
+    const folder = join(cache, 'exported');
+    cpSync(original.root, folder, { recursive: true });
+    await deleteNamedRuntime(cache, name);
+    mkdirSync(join(folder, '.leases'));
+    symlinkSync('marker', join(folder, 'entry'));
+    const sourceManifest = readFileSync(join(folder, 'facet-runtime.json'), 'utf8');
+    const { stdout } = await runtimeCommand('install', folder);
+    const installed = stdout.trim();
+    expect(statSync(join(installed, 'marker')).ino).not.toBe(statSync(join(folder, 'marker')).ino);
+    expect(readFileSync(join(folder, 'facet-runtime.json'), 'utf8')).toBe(sourceManifest);
+    expect(existsSync(join(installed, '.leases'))).toBe(false);
+    rmSync(folder, { recursive: true });
+
+    const runtime = await openNamedRuntime({ cache, selector: `${name}@${version}` });
+    try {
+      expect(runtime).toMatchObject({ name, version, root: installed });
+      expect(runtime.id).not.toBe(original.id);
+      expect(readFileSync(join(runtime.root, 'entry'), 'utf8')).toBe('built');
+    } finally { runtime.close(); }
+  });
+
+  it('rejects an incompatible local runtime without replacing the current registration', async () => {
+    const original = await publish();
+    const folder = join(cache, 'incompatible');
+    cpSync(original.root, folder, { recursive: true });
+    const manifest = join(folder, 'facet-runtime.json');
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), abi: '0' }));
+
+    await expect(runtimeCommand('install', folder)).rejects.toThrow('Node ABI 0');
+    expect(listNamedRuntimes(cache).map(build => build.root)).toEqual([original.root]);
   });
 });

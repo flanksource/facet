@@ -10,21 +10,21 @@ function isFacetCheckout(root: string): boolean {
     && JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name === '@flanksource/facet';
 }
 
-export function resolveDevRuntime(root: string): DevRuntime {
-  if (!isFacetCheckout(root)) throw new Error(`--dev requires a Facet checkout at ${root}; set FACET_PACKAGE_PATH to the checkout`);
+export function resolveDevRuntime(root: string, flag = '--dev'): DevRuntime {
+  if (!isFacetCheckout(root)) throw new Error(`${flag} requires a Facet checkout at ${root}; ${flag === '--dev' ? 'set FACET_PACKAGE_PATH to the checkout' : 'pass the @flanksource/facet checkout directory as the source'}`);
   const facetRoot = realpathSync(root);
   const linkedUi = join(facetRoot, 'node_modules/@flanksource/clicky-ui');
-  if (!existsSync(join(linkedUi, 'package.json'))) throw new Error(`--dev requires local clicky-ui linked at ${linkedUi}`);
+  if (!existsSync(join(linkedUi, 'package.json'))) throw new Error(`${flag} requires local clicky-ui linked at ${linkedUi}`);
   const clickyUiRoot = realpathSync(linkedUi);
-  if (clickyUiRoot.split(/[\\/]/).includes('node_modules')) throw new Error(`--dev requires a local clicky-ui checkout, received installed package ${clickyUiRoot}`);
+  if (clickyUiRoot.split(/[\\/]/).includes('node_modules')) throw new Error(`${flag} requires a local clicky-ui checkout, received installed package ${clickyUiRoot}`);
   for (const library of [facetRoot, clickyUiRoot]) {
-    if (!existsSync(join(library, 'dist/runtime/importmap.json'))) throw new Error(`--dev is missing ${library}/dist/runtime/importmap.json; build the library artifacts first`);
+    if (!existsSync(join(library, 'dist/runtime/importmap.json'))) throw new Error(`${flag} is missing ${library}/dist/runtime/importmap.json; run \`pnpm --dir ${library} run build:artifacts\``);
   }
   const localCompiler = join(facetRoot, 'node_modules/@flanksource/page-runtime');
-  if (!existsSync(localCompiler) || realpathSync(localCompiler).split(/[\\/]/).includes('node_modules')) throw new Error(`--dev requires a local page-runtime checkout linked at ${localCompiler}`);
+  if (!existsSync(localCompiler) || realpathSync(localCompiler).split(/[\\/]/).includes('node_modules')) throw new Error(`${flag} requires a local page-runtime checkout linked at ${localCompiler}`);
   let compiler: string;
   try { compiler = createRequire(join(facetRoot, 'package.json')).resolve('@flanksource/page-runtime/build/dependencies'); }
-  catch (cause) { throw new Error(`--dev requires the local compiler build; run pnpm --dir ${localCompiler} run build:builder`, { cause }); }
+  catch (cause) { throw new Error(`${flag} requires the local compiler build; run pnpm --dir ${localCompiler} run build:builder`, { cause }); }
   return { facetRoot, clickyUiRoot, compiler: realpathSync(compiler) };
 }
 

@@ -67,6 +67,19 @@ export async function packLibrary(options: { directory: string; scratch: string;
   return archive;
 }
 
+/**
+ * The runtime environment's package.json. Libraries shipped as local tarballs
+ * replace their registry release everywhere in the tree, not only at the top:
+ * a local checkout keeps its published version number, so a nested dependency
+ * (Facet's own Clicky UI) would otherwise install the registry copy of the same
+ * name@version, whose files differ from the checkout's runtime integrity.
+ */
+export function runtimeInstallManifest(options: { manifest: Record<string, unknown>; dependencies: Record<string, string>; shipped: Record<string, string> }): Record<string, unknown> {
+  const local = Object.fromEntries(Object.entries(options.shipped).map(([name, file]) => [name, `file:./${file}`]));
+  const pnpm = options.manifest.pnpm as { overrides?: Record<string, unknown> } | undefined;
+  return { ...options.manifest, dependencies: { ...options.dependencies, ...local }, pnpm: { ...pnpm, overrides: { ...pnpm?.overrides, ...local } } };
+}
+
 export async function buildDefaultRuntime(repoRoot: string): Promise<void> {
   mkdirSync(join(repoRoot, '.tmp'), { recursive: true });
   const scratch = mkdtempSync(join(repoRoot, '.tmp/build-runtime-'));
@@ -96,15 +109,14 @@ export async function buildDefaultRuntime(repoRoot: string): Promise<void> {
     }
     const root = join(scratch, 'runtime');
     mkdirSync(join(root, 'packages'), { recursive: true });
-    const installed = { ...dependencies };
+    const shipped: Record<string, string> = {};
     for (const [name, archive] of Object.entries(archives)) {
-      const file = `packages/${basename(archive)}`;
-      cpSync(archive, join(root, file));
-      installed[name] = `file:./${file}`;
+      shipped[name] = `packages/${basename(archive)}`;
+      cpSync(archive, join(root, shipped[name]));
     }
     const progress = createRuntimeBuildProgress(process.stderr);
     const npmrc = defaultModuleNpmrc();
-    const config = { ...manifest, dependencies: installed };
+    const config = runtimeInstallManifest({ manifest, dependencies, shipped });
     writeFileSync(join(root, 'package.json'), JSON.stringify(config));
     writeFileSync(join(root, '.npmrc'), npmrc);
     progress.stage('install', 'Installing Clicky UI, Facet, and runtime tools');

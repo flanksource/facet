@@ -39,6 +39,9 @@ async function installRuntimePins(options: BuildOptions & { name: string; pins: 
   const { packageManager } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const react = JSON.parse(readFileSync(join(root, 'node_modules/react/package.json'), 'utf8')).version;
   const reactDOM = JSON.parse(readFileSync(join(root, 'node_modules/react-dom/package.json'), 'utf8')).version;
+  // WORKAROUND(unreleased-page-runtime): the published @flanksource/page-runtime (<=0.1.10) returns only the pins map from runtimeExportPins.
+  // Correct fix: once page-runtime releases `{ pins, overrides }`, bump it and write `pnpm: { overrides }` (`parent@version>child`) so a pinned `language` imports the pinned `view`.
+  // Ref: clicky-ui branch feat/otel-profile-editor, commit 863f0f7db.
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ private: true, packageManager, dependencies: { react, 'react-dom': reactDOM, ...pins } }));
   const config = join(directory, '.npmrc');
   writeFileSync(config, npmrc, { mode: 0o600 });

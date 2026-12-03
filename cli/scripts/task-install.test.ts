@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -10,6 +11,7 @@ import {
 } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { load } from 'js-yaml';
 
@@ -27,6 +29,7 @@ interface Taskfile {
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const taskfile = load(readFileSync(resolve(repoRoot, 'Taskfile.yml'), 'utf8')) as Taskfile;
+const INSTALL_TIMEOUT_MS = 300_000;
 
 describe('task install', () => {
   it('installs the locally built npm package globally and replaces an existing binary', () => {
@@ -56,7 +59,7 @@ describe('task install', () => {
     expect(taskfile.tasks['install:symlink:cli']).toEqual({
       internal: true,
       dir: '{{.CLI_NPM_PACKAGE_DIR}}',
-      cmds: ['npm link'],
+      cmds: ['npm install --omit=dev --no-package-lock', 'npm link'],
     });
   });
 
@@ -130,11 +133,17 @@ describe('task install', () => {
         cwd: repoRoot,
         env,
         stdio: 'pipe',
+        timeout: INSTALL_TIMEOUT_MS,
       });
 
       const versionOutput = execFileSync('facet', ['--version'], { encoding: 'utf8', env });
       expect(versionOutput).toContain(expectedVersion);
       expect(lstatSync(installedPackage).isSymbolicLink()).toBe(linked);
+      const installedManifest = JSON.parse(readFileSync(join(installedPackage, 'package.json'), 'utf8'));
+      const missing = Object.keys(installedManifest.dependencies)
+        .filter((dependency) => !existsSync(join(installedPackage, 'node_modules', dependency, 'package.json')));
+      expect(missing).toEqual([]);
+      expect(() => createRequire(join(installedPackage, 'facet.cjs')).resolve('rolldown/utils')).not.toThrow();
       if (linked) {
         expect(realpathSync(installedPackage)).toBe(realpathSync(packageDir));
         expect(realpathSync(installedLibrary)).toBe(realpathSync(repoRoot));
@@ -145,5 +154,5 @@ describe('task install', () => {
     } finally {
       rmSync(testRoot, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, INSTALL_TIMEOUT_MS + 15_000);
 });
