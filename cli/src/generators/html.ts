@@ -23,6 +23,7 @@ import { pageSizeLayout } from '../utils/page-size-layout.js';
 import { bundledDocumentRuntime, documentRuntimeUrl, liveHTMLArtifact, parseDocumentRuntimeOrigin } from './html-artifact.js';
 import { selectedRuntime } from '../runtime/named.js';
 import { readHTMLSource } from './html-source.js';
+import { resolveHTMLRuntime } from './html-runtime.js';
 import { assetPath } from '../utils/assets.js';
 import { VERSION } from '../version-generated.js';
 
@@ -159,10 +160,12 @@ async function renderLiveArtifact(options: GenerateOptions) {
   const logger = new Logger(options.verbose);
   const timings = options.timings ?? new RenderTimings();
   const source = await resolveTemplateSource(options.template, { refresh: options.refresh, verbose: Boolean(options.verbose) });
+  const managed = options.htmlMode === 'bundle' ? undefined : await resolveHTMLRuntime({ ...source, skipModules: options.skipModules });
+  if (options.htmlRuntimeOrigin && !managed) throw new Error('--runtime-origin requires a clean npm runtime. This runtime requires bundled HTML.');
   const { data, outputName } = await new DataLoader(logger).load(options);
   if (options.validate && options.schema) await new DataValidator(logger).validate(data, options.schema);
   const artifact = await buildLiveHTML({
-    ...options, ...source, data, outputName, logger, timings,
+    ...options, ...source, data, outputName, logger, timings, managed, htmlMode: managed ? 'linked' : 'bundle',
   });
   if (!options.timings) timings.log(logger);
   return { ...artifact, outputName };
@@ -171,6 +174,7 @@ async function renderLiveArtifact(options: GenerateOptions) {
 export async function buildLiveHTML(options: {
   templatePath: string; consumerRoot?: string; outputName: string; data: Record<string, unknown>;
   htmlMode?: 'linked' | 'inline' | 'bundle'; htmlRuntimeOrigin?: string;
+  managed?: Record<string, string>;
   logger: Logger; timings: RenderTimings; cssScope?: string; showSlideNotes?: boolean;
   fontSize?: number; pageSizeOverride?: string; landscape?: boolean; css?: string;
   theme?: string; sandbox?: string | boolean; skipModules?: boolean; clearCache?: boolean; signal?: AbortSignal;
@@ -183,12 +187,15 @@ export async function buildLiveHTML(options: {
     const bundle = await buildDocumentBundle(options);
     return liveHTMLArtifact({ ...options, program: bundle.program, css: `${bundle.css}\n${css}`, runtimeScript: bundledDocumentRuntime() });
   }
-  const local = selectedRuntime() || process.env.FACET_DEV_ROOT;
+  const local = !options.managed && (selectedRuntime() || process.env.FACET_DEV_ROOT);
   const origin = options.htmlRuntimeOrigin ?? (local ? `http://localhost:${process.env.FACET_PORT ?? '3010'}` : undefined);
-  const source = await readHTMLSource({ ...options, dynamicStyles: options.postProcessCss });
-  // The exported page loads the Clicky UI this Facet was built and tested with, not the newest its peer range accepts.
-  const { devDependencies } = JSON.parse(readFileSync(assetPath('package.json'), 'utf8')) as { devDependencies: Record<string, string> };
-  const managed = { '@flanksource/facet': VERSION, '@flanksource/clicky-ui': devDependencies['@flanksource/clicky-ui']! };
+  const source = await readHTMLSource({ ...options, skipModules: options.skipModules || !!selectedRuntime(), dynamicStyles: options.postProcessCss });
+  const managed = options.managed ?? cliManagedHTMLVersions();
   const profileUrl = origin ? new URL('/runtime-assets/browser/profile.json', parseDocumentRuntimeOrigin(origin)).href : undefined;
-  return liveHTMLArtifact({ ...options, css, source: { ...source, managed, profileUrl }, runtimeUrl: documentRuntimeUrl(origin) });
+  return liveHTMLArtifact({ ...options, css, source: { ...source, managed, profileUrl }, runtimeUrl: documentRuntimeUrl(origin, managed['@flanksource/facet']) });
+}
+
+function cliManagedHTMLVersions(): Record<string, string> {
+  const { devDependencies } = JSON.parse(readFileSync(assetPath('package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+  return { '@flanksource/facet': VERSION, '@flanksource/clicky-ui': devDependencies['@flanksource/clicky-ui']! };
 }

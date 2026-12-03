@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
-import { inheritCompiledLayers, staticScriptExports, unpackLayerManifest } from './layers.js';
+import { snapshotTree, staticScriptExports, unpackLayerManifest } from './layers.js';
 
 test('drops project dependencies and override rules owned by the base layer', () => {
   const versions = { '@example/shared': '1.1.0', react: '18.3.1' };
@@ -63,11 +63,11 @@ test('keeps inherited runtime indexes and chunks readable after the base is dele
     const base = join(root, 'base');
     const derived = join(root, 'derived');
     const entries = { 'runtime.json': '{"imports":{"example":"layers/clicky-ui/entry.mjs"}}', 'layers/clicky-ui/entry.mjs': "export const example = 'base';" };
-    const directory = join(base, 'page-runtime/node');
+    const directory = join(base, 'browser-packages');
     mkdirSync(join(directory, 'layers/clicky-ui'), { recursive: true });
     for (const [file, value] of Object.entries(entries)) writeFileSync(join(directory, file), value);
-    inheritCompiledLayers(base, derived);
+    snapshotTree(directory, join(derived, 'browser-packages'));
     rmSync(base, { recursive: true });
-    expect(Object.fromEntries(Object.keys(entries).map(file => [file, readFileSync(join(derived, 'page-runtime/node', file), 'utf8')]))).toEqual(entries);
+    expect(Object.fromEntries(Object.keys(entries).map(file => [file, readFileSync(join(derived, 'browser-packages', file), 'utf8')]))).toEqual(entries);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

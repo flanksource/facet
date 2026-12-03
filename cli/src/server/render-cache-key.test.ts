@@ -4,6 +4,7 @@ import type { ServerConfig } from './config.js';
 import type { ParsedRenderRequest } from './request.js';
 
 const config = { skipModules: false } as ServerConfig;
+const runtime = 'chain-a';
 
 const baseline: ParsedRenderRequest = {
   source: { kind: 'inline', code: 'export default () => null;', ext: 'tsx' },
@@ -41,28 +42,33 @@ const outputAffectingVariants: Array<[string, Partial<ParsedRenderRequest>]> = [
 
 describe('cacheKeyForRequest', () => {
   it('is stable for identical inputs', () => {
-    expect(cacheKeyForRequest(baseline, config))
-      .toBe(cacheKeyForRequest({ ...baseline }, config));
+    expect(cacheKeyForRequest(baseline, config, runtime))
+      .toBe(cacheKeyForRequest({ ...baseline }, config, runtime));
   });
 
   it('changes when any output-affecting field changes', () => {
-    const base = cacheKeyForRequest(baseline, config);
+    const base = cacheKeyForRequest(baseline, config, runtime);
 
     const collisions = outputAffectingVariants
-      .filter(([, override]) => cacheKeyForRequest({ ...baseline, ...override }, config) === base)
+      .filter(([, override]) => cacheKeyForRequest({ ...baseline, ...override }, config, runtime) === base)
       .map(([field]) => field);
 
     expect(collisions).toEqual([]);
   });
 
   it('separates renders that differ only in fontSize', () => {
-    expect(cacheKeyForRequest({ ...baseline, fontSize: 10 }, config))
-      .not.toBe(cacheKeyForRequest({ ...baseline, fontSize: 14 }, config));
+    expect(cacheKeyForRequest({ ...baseline, fontSize: 10 }, config, runtime))
+      .not.toBe(cacheKeyForRequest({ ...baseline, fontSize: 14 }, config, runtime));
   });
 
   it('separates module modes so a skip-modules render is not reused', () => {
-    expect(cacheKeyForRequest(baseline, { skipModules: true } as ServerConfig))
-      .not.toBe(cacheKeyForRequest(baseline, config));
+    expect(cacheKeyForRequest(baseline, { skipModules: true } as ServerConfig, runtime))
+      .not.toBe(cacheKeyForRequest(baseline, config, runtime));
+  });
+
+  it('separates renders made with different runtimes, such as a rebuilt linked checkout', () => {
+    expect(cacheKeyForRequest(baseline, config, 'chain-b'))
+      .not.toBe(cacheKeyForRequest(baseline, config, runtime));
   });
 
   it('ignores fields that do not affect the rendered bytes', () => {
@@ -73,6 +79,6 @@ describe('cacheKeyForRequest', () => {
       timeoutMs: 60_000,
     };
 
-    expect(cacheKeyForRequest(withDelivery, config)).toBe(cacheKeyForRequest(baseline, config));
+    expect(cacheKeyForRequest(withDelivery, config, runtime)).toBe(cacheKeyForRequest(baseline, config, runtime));
   });
 });

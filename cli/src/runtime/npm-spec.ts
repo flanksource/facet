@@ -36,7 +36,7 @@ const packumentUrl = (name: string) => `${upstreamRegistry}/${name.replace('/', 
 
 /**
  * The Facet version to build a Clicky UI release with: this CLI's Facet
- * (`current`) when its peer range accepts the release, otherwise the highest
+ * (`current`) when published and its peer range accepts the release, otherwise the highest
  * stable published Facet whose peer range does.
  */
 export async function facetForClicky(options: { clickyVersion: string; current: RuntimeSpecVersion; fetchJson?: (url: string) => Promise<unknown> }): Promise<string> {
@@ -45,8 +45,10 @@ export async function facetForClicky(options: { clickyVersion: string; current: 
     const range = manifest.peerDependencies?.[managed['clicky-ui']];
     return range !== undefined && satisfies(clickyVersion, range);
   };
-  if (accepts(current)) return current.version;
-  const published = Object.values(((await fetchJson(packumentUrl(managed.facet))) as Packument).versions ?? {})
+  const versions = ((await fetchJson(packumentUrl(managed.facet))) as Packument).versions ?? {};
+  const currentRelease = versions[current.version];
+  if (currentRelease && accepts(currentRelease)) return current.version;
+  const published = Object.values(versions)
     .filter(manifest => !prerelease(manifest.version) && manifest.peerDependencies?.[managed['clicky-ui']] !== undefined)
     .sort((a, b) => rcompare(a.version, b.version));
   const match = published.find(accepts);

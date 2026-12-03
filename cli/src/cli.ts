@@ -173,7 +173,7 @@ program
   .option('--facet-url <url>', 'Submit template renders to a Facet server (or FACET_URL)')
   .hook('preAction', async (_command, actionCommand) => {
     const runtimeAction = actionCommand.parent?.name() === 'runtime' ? actionCommand.name() : undefined;
-    if (runtimeAction === 'list' || runtimeAction === 'install') return;
+    if (runtimeAction && ['list', 'install', 'default', 'publish', 'resolve'].includes(runtimeAction)) return;
     const flags = actionCommand.optsWithGlobals();
     if (flags.runtime !== undefined) {
       if (flags.dev || process.env.FACET_DEV_ROOT) throw new Error('--runtime cannot be combined with Facet --dev');
@@ -185,7 +185,7 @@ program
       activateDevRuntime(process.cwd());
       console.error(`Using local rendering runtime: ${process.env.FACET_DEV_ROOT}`);
     }
-    if (runtimeAction === 'build' || (actionCommand.opts().json && ['lint', 'inspect'].includes(actionCommand.name()))) return;
+    if (runtimeAction === 'build' || (actionCommand.opts().json && ['lint', 'inspect', 'doctor'].includes(actionCommand.name()))) return;
     console.log(chalk.gray(`facet ${versionStr}`));
   });
 
@@ -199,8 +199,8 @@ addSharedOptions(
     .command('html <templates...>')
     .description('Generate HTML from one or more templates')
     .option('--inline', 'Export a rendered HTML snapshot with inline styles')
-    .option('--bundle', 'Put the live template and runtime in a sibling JavaScript file')
-    .option('--runtime-origin <url>', 'Link the live document runtime from this Facet server')
+    .option('--bundle', 'Put the live template and runtime in a sibling JavaScript file (automatic for local or dirty runtimes)')
+    .option('--runtime-origin <url>', 'Link the live document runtime from this Facet server using a clean npm runtime')
     .option('--css-scope <prefix>', 'CSS scope prefix for scoped HTML generation')
     .option('-s, --schema <file>', 'Path to JSON Schema file for data validation')
     .option('--no-validate', 'Skip data validation')
@@ -573,7 +573,7 @@ program
 // doctor command — environment preflight
 program
   .command('doctor')
-  .description('Check environment health (Node, arch, pnpm, Chromium, native bindings, FACET_PACKAGE_PATH, .facet/.npmrc leakage)')
+  .description('Check environment health and inspect bundled, registered, and local rendering runtimes')
   .option('--json', 'Emit machine-readable JSON instead of human output')
   .option('--fix', 'Attempt safe remediations for failed checks (corepack enable, puppeteer install, .gitignore append, native-bindings nuke)')
   .option('-v, --verbose', 'Enable verbose logging')
@@ -589,7 +589,7 @@ program
         fix: !!options.fix,
         skipModules: !!options.skipModules,
       });
-      process.exit(exitCode);
+      process.exitCode = exitCode;
     } catch (error) {
       logger.error(`Doctor failed: ${error instanceof Error ? error.message : String(error)}`);
       if (options.verbose && error instanceof Error && error.stack) {

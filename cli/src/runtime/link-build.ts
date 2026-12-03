@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import type { DevRuntime } from './dev.js';
@@ -17,6 +17,24 @@ export interface LinkBuildOptions { libraryDir: string; outDir: string; entries:
 export type LinkBuilder = (options: LinkBuildOptions) => Promise<unknown>;
 export type LinkDefines = Record<string, string | boolean | number>;
 export interface LinkEntries { library: string; entries: Record<string, string>; builtOnly: string[] }
+
+export function readRuntimeSourceLinks(links: RuntimeLink[]) {
+  const entries: Record<string, string> = {};
+  const define: Record<string, string> = {};
+  for (const { library, checkout, build } of links) {
+    const path = join(checkout, build);
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { link: number; library: string; entries: Record<string, string>; defines: LinkDefines };
+    if (manifest.link !== 2 || manifest.library !== library || !manifest.entries || !manifest.defines) throw new Error(`Invalid source link ${path}; reinstall the linked runtime`);
+    for (const [specifier, file] of Object.entries(manifest.entries)) {
+      if ((specifier !== library && !specifier.startsWith(`${library}/`)) || isAbsolute(file) || file.split(/[\\/]/).some(part => part === '..')) {
+        throw new Error(`Invalid source entry ${specifier} in ${path}`);
+      }
+      entries[specifier] = resolve(checkout, file);
+    }
+    for (const [name, value] of Object.entries(manifest.defines)) define[name] = JSON.stringify(value);
+  }
+  return { entries, define, checkouts: links.map(link => link.checkout) };
+}
 
 const buildCommand = (checkout: string) => `pnpm --dir ${checkout} run build:artifacts`;
 

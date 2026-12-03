@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { Fragment } from '@flanksource/page-runtime/schema';
 import type { RuntimeBuildProgress } from './build-progress.js';
 import { installModules } from './install.js';
 import type { NamedRuntime } from './named.js';
@@ -8,11 +9,6 @@ import { catalogPackage, catalogPath, catalogVersion, type BrowserExports } from
 
 const libraries = ['@flanksource/facet', '@flanksource/clicky-ui'];
 const reference = /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)@([a-z0-9][a-z0-9.+_-]*)\/(.+)$/i;
-
-interface BrowserFragment {
-  name: string;
-  integrity: Record<string, string>;
-}
 
 function packageReference(path: string) {
   const match = reference.exec(path);
@@ -24,16 +20,23 @@ function packageReference(path: string) {
   return { name, version, file, id: `${name}@${version}` };
 }
 
-export function readBrowserFragments(root: string): BrowserFragment[] {
-  return libraries.map(name => {
-    const directory = join(root, 'node_modules', name, 'dist/runtime');
-    for (const file of ['importmap.json', 'barrels.json']) {
-      if (!existsSync(join(directory, file))) throw new Error(`${name} is missing ${file}; build its runtime artifacts and retry`);
-    }
-    const fragment = JSON.parse(readFileSync(join(directory, 'importmap.json'), 'utf8')) as BrowserFragment;
-    if (fragment.name !== name || !fragment.integrity) throw new Error(`Invalid browser runtime fragment in ${directory}`);
-    return fragment;
-  });
+export function readBrowserFragment(root: string, name: string): Fragment {
+  return readPackageFragment(join(root, 'node_modules', name), name);
+}
+
+/** The browser import map a built Facet or Clicky UI package ships, from the package directory itself. */
+export function readPackageFragment(packageDirectory: string, name: string): Fragment {
+  const directory = join(packageDirectory, 'dist/runtime');
+  for (const file of ['importmap.json', 'barrels.json']) {
+    if (!existsSync(join(directory, file))) throw new Error(`${name} is missing ${file}; build its runtime artifacts and retry`);
+  }
+  const fragment = JSON.parse(readFileSync(join(directory, 'importmap.json'), 'utf8')) as Fragment;
+  if (fragment.name !== name || !fragment.integrity) throw new Error(`Invalid browser runtime fragment in ${directory}`);
+  return fragment;
+}
+
+export function readBrowserFragments(root: string): Fragment[] {
+  return libraries.map(name => readBrowserFragment(root, name));
 }
 
 interface PackageMetadata {
@@ -171,6 +174,9 @@ export async function prepareBrowserPackages(options: { root: string; extras: st
       if (!result[id]) {
         if (!existsSync(destination)) mkdirSync(destination, { recursive: true });
         if (source !== destination) cpSync(join(source, 'package.json'), join(destination, 'package.json'));
+        for (const file of readdirSync(source).filter(file => /^(?:licen[sc]e|notice|copying)(?:\.|$)/i.test(file))) {
+          if (source !== destination) cpSync(join(source, file), join(destination, file), { recursive: true });
+        }
         if (libraries.includes(name)) {
           mkdirSync(join(destination, 'dist/runtime'), { recursive: true });
           for (const file of ['importmap.json', 'barrels.json']) cpSync(join(source, 'dist/runtime', file), join(destination, 'dist/runtime', file));

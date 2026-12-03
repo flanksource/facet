@@ -28,6 +28,7 @@ describe('runDoctor JSON contract', () => {
     await runDoctor({ consumerRoot, verbose: false, json: true });
     const parsed = JSON.parse(captured);
     expect(Array.isArray(parsed.results)).toBe(true);
+    expect(Array.isArray(parsed.runtimes)).toBe(true);
 
     const ids = parsed.results.map((r: any) => r.id);
     const expected = [

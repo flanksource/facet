@@ -5,7 +5,8 @@ import { loadConfig } from './config.js';
 import { RenderCache } from './render-cache.js';
 import { WorkerPool } from './worker-pool.js';
 
-const state = vi.hoisted(() => ({ message: 'first build' }));
+const state = vi.hoisted(() => ({ message: 'first build', runtime: 'chain-a' }));
+vi.mock('../runtime/chain.js', () => ({ activeRuntimeIdentity: async () => state.runtime }));
 vi.mock('./render-pipeline.js', () => ({
   cleanupTempDir: vi.fn(),
   injectHeaderFooter: async ({ html }: { html: string }) => html,
@@ -23,6 +24,7 @@ beforeEach(() => {
   mkdirSync(resolve('../.tmp'), { recursive: true });
   scratch = mkdtempSync(resolve('../.tmp/dev-server-'));
   state.message = 'first build';
+  state.runtime = 'chain-a';
   vi.stubEnv('FACET_DEV_ROOT', '');
 });
 afterEach(() => { vi.unstubAllEnvs(); rmSync(scratch, { recursive: true, force: true }); });
@@ -35,7 +37,11 @@ it('starts a dev server with skip-modules without requiring the installed archiv
 });
 
 describe.each([['direct', handleRender], ['streamed', handleRenderStream]] as const)('%s render caching', (_name, render) => {
-  it.each([false, true])('uses the latest local build only when dev mode is %s', async (dev) => {
+  it.each([
+    { case: 'reuses the cached render while the runtime chain is unchanged', dev: false, rebuilt: 'chain-a', expected: 'first build' },
+    { case: 'renders again after a linked runtime is rebuilt', dev: false, rebuilt: 'chain-b', expected: 'rebuilt locally' },
+    { case: 'always renders again in dev mode', dev: true, rebuilt: 'chain-a', expected: 'rebuilt locally' },
+  ])('$case', async ({ dev, rebuilt, expected }) => {
     if (dev) vi.stubEnv('FACET_DEV_ROOT', '/example/facet');
     const config = loadConfig({ workers: '0' });
     const pool = new WorkerPool(0);
@@ -47,8 +53,8 @@ describe.each([['direct', handleRender], ['streamed', handleRenderStream]] as co
     const first = await (await render(request(), config, pool, [], cache)).text();
     expect(first).toContain('first build');
     state.message = 'rebuilt locally';
+    state.runtime = rebuilt;
     const second = await (await render(request(), config, pool, [], cache)).text();
-    expect(second).toContain(dev ? 'rebuilt locally' : 'first build');
-    expect(second).not.toContain(dev ? 'first build' : 'rebuilt locally');
+    expect(second).toContain(expected);
   });
 });

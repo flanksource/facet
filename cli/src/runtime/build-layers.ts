@@ -3,20 +3,29 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { satisfies } from 'semver';
 import { installModules } from './install.js';
 import { prepareBrowserPackages, runtimeLibraryPeers } from './named-browser.js';
-import { buildLayer, clicky, compileRuntimeLayer, facet, inheritCompiledLayers, inheritModules, layersFile, snapshotTree, checkProjectPeers, type BrowserExports, type RuntimeCompiler, type RuntimeLayers } from './layers.js';
+import { buildLayer, clicky, facet, inheritModules, layersFile, snapshotTree, checkProjectPeers, type BrowserExports, type RuntimeCompiler, type RuntimeLayers } from './layers.js';
 import type { RuntimeBuildProgress } from './build-progress.js';
+import { readPublishedGraph } from './published-graph.js';
 
 type BuildOptions = { root: string; api: RuntimeCompiler; npmrc: string; progress: RuntimeBuildProgress };
+
+function mergeMappings(base: Record<string, string>, additional: Record<string, string>): void {
+  for (const [key, value] of Object.entries(additional)) {
+    if (Object.hasOwn(base, key) && base[key] !== value) {
+      throw new Error(`Runtime export conflict for ${key}: ${base[key]} versus ${value}`);
+    }
+    base[key] = value;
+  }
+}
 
 function mergeCatalog(layers: BrowserExports[], inherited?: RuntimeLayers): RuntimeLayers['browserCatalog'] {
   const catalog: RuntimeLayers['browserCatalog'] = structuredClone(inherited?.browserCatalog ?? { imports: {}, scopes: {}, remaps: {}, integrity: {}, versions: {} });
   for (const { fragment, versions } of layers) {
-    for (const field of ['imports', 'remaps', 'integrity'] as const) for (const [key, value] of Object.entries(fragment[field])) catalog[field][key] ??= value;
+    for (const field of ['imports', 'remaps', 'integrity'] as const) mergeMappings(catalog[field], fragment[field]);
     for (const [scope, entries] of Object.entries(fragment.scopes)) {
-      const base = catalog.scopes[scope] ??= {};
-      for (const [name, path] of Object.entries(entries)) base[name] ??= path;
+      mergeMappings(catalog.scopes[scope] ??= {}, entries);
     }
-    Object.assign(catalog.versions, versions);
+    mergeMappings(catalog.versions, versions);
   }
   return catalog;
 }
@@ -58,7 +67,7 @@ export async function buildRuntimeBase(options: BuildOptions & { extras?: string
   const range = facetPackage.dependencies?.[clicky] ?? facetPackage.peerDependencies?.[clicky];
   if (!range || !satisfies(clickyPackage.version, range)) throw new Error(`Facet ${facetPackage.version} requires Clicky UI ${range ?? '(missing peer declaration)'}, but the runtime has ${clickyPackage.version}`);
   const versions: Record<string, string> = {};
-  progress.stage('node', 'Building Clicky UI and Facet dependency layers');
+  progress.stage('browser', 'Assembling Clicky UI and Facet runtime exports');
   const supplemental = [];
   for (const [library, name] of [[clicky, 'clicky-ui'], [facet, 'facet']] as const) {
     progress.detail(`Discovering ${library} exports`);
@@ -77,13 +86,11 @@ export async function buildRuntimeBase(options: BuildOptions & { extras?: string
 
 export async function extendRuntimeBase(options: BuildOptions & { baseRoot: string; base: RuntimeLayers; extras: string[] }): Promise<RuntimeLayers> {
   const { root, api, progress, baseRoot, base, extras } = options;
-  inheritCompiledLayers(baseRoot, root);
-  inheritModules(baseRoot, root);
   snapshotTree(join(baseRoot, 'browser-packages'), join(root, 'browser-packages'));
+  inheritModules(baseRoot, root);
   checkProjectPeers(root, extras, base.versions);
   const versions = { ...base.versions };
-  progress.stage('node', 'Building project dependency layer');
-  if (!extras.length) await compileRuntimeLayer({ root, api, name: 'project', discovered: {}, versions, progress });
+  progress.stage('browser', 'Assembling project dependency exports');
   const supplemental = extras.length ? [await buildLayer({ root, api, name: 'project', discovered: api.discoverRuntimeExports({ root, packages: extras }), versions, progress })] : [];
   return saveRuntimeLayers({ ...options, versions, supplemental, inherited: base });
 }
@@ -94,6 +101,7 @@ async function saveRuntimeLayers(options: BuildOptions & { versions: Record<stri
   options.progress.stage('browser', 'Finalizing the browser import catalog');
   const browserPackages = await prepareBrowserPackages({ ...options, inherited: inherited?.browserPackages, extras: options.extras.filter(name => Object.hasOwn(browserCatalog.versions, name)) });
   const layers = { versions, browserCatalog, browserPackages };
+  readPublishedGraph([{ directory: root, layers }]);
   writeFileSync(join(root, layersFile), JSON.stringify(layers, null, 2));
   return layers;
 }

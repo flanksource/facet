@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installNamedRuntime } from './install-named.js';
 import { listNamedRuntimes, publishNamedRuntime } from './named.js';
+import { writePublishedRuntime } from '../../test/fixtures/published-runtime.js';
 
 const fixture = vi.hoisted(() => ({ shipped: '' }));
 vi.mock('./installed.js', () => ({ installedRuntime: async () => ({ root: fixture.shipped }) }));
@@ -169,7 +170,7 @@ describe('facet runtime install --link', () => {
   });
 
   it('registers a local runtime folder as an independent copy without --link', async () => {
-    const seed = await publishNamedRuntime({ cache: join(scratch, 'seed'), name: 'copied', version: '1.0.0', prepare: async root => { write(join(root, 'marker'), 'built'); return {}; } });
+    const seed = await publishNamedRuntime({ cache: join(scratch, 'seed'), name: 'copied', version: '1.0.0', prepare: async root => { write(join(root, 'marker'), 'built'); return writePublishedRuntime(root); } });
     await expect(install(seed.root)).rejects.toThrow('--link requires a Facet checkout');
     const installed = await install(seed.root, false);
     expect(installed.name).toBe('copied');

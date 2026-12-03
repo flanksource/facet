@@ -1,8 +1,8 @@
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { satisfies } from 'semver';
-import type { DependencyRuntime, RuntimeExport } from '@flanksource/page-runtime/build/dependencies';
+import type { RuntimeExport } from '@flanksource/page-runtime/build/dependencies';
 import type { RuntimeBuildProgress } from './build-progress.js';
 import { cliDependencyPath } from './cli-dependencies.js';
 
@@ -74,8 +74,14 @@ export function inheritModules(baseRoot: string, root: string): void {
   const base = join(root, '.facet-base', 'node_modules');
   const modules = join(root, 'node_modules');
   snapshotTree(source, base);
-  const compiled = existsSync(join(root, 'page-runtime')) ? join(root, 'page-runtime') : join(baseRoot, 'page-runtime');
-  symlinkSync(relative(dirname(base), compiled), join(dirname(base), 'page-runtime'), 'dir');
+  const browser = join(dirname(base), 'browser-packages');
+  if (existsSync(join(baseRoot, 'browser-packages')) && !existsSync(browser)) {
+    const packages = existsSync(join(root, 'browser-packages')) ? root : baseRoot;
+    symlinkSync(relative(dirname(browser), join(packages, 'browser-packages')), browser, 'dir');
+  }
+  if (existsSync(join(baseRoot, 'page-runtime')) && !existsSync(join(dirname(base), 'page-runtime'))) {
+    symlinkSync(relative(dirname(base), join(baseRoot, 'page-runtime')), join(dirname(base), 'page-runtime'), 'dir');
+  }
   mkdirSync(modules, { recursive: true });
   const link = (name: string) => {
     const target = join(modules, name);
@@ -86,33 +92,6 @@ export function inheritModules(baseRoot: string, root: string): void {
   for (const name of readdirSync(source).filter(name => !name.startsWith('.'))) {
     if (name.startsWith('@')) for (const scoped of readdirSync(join(source, name))) link(`${name}/${scoped}`);
     else link(name);
-  }
-}
-
-export async function compileRuntimeLayer(options: {
-  root: string; name: string; api: RuntimeCompiler; discovered: Record<string, RuntimeExport>;
-  versions: Record<string, string>; progress: Pick<RuntimeBuildProgress, 'detail'>;
-}): Promise<void> {
-  const { root, name, api, discovered, versions, progress } = options;
-  for (const target of ['node', 'browser'] as const) {
-    const directory = join(root, 'page-runtime', target);
-    const path = join(directory, 'runtime.json');
-    const base: DependencyRuntime = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { schema: 1, target, imports: {}, styles: [], integrity: {}, inputs: {} };
-    const entries = Object.keys(discovered).filter(specifier => !Object.hasOwn(base.imports, specifier));
-    progress.detail(`${name} ${target}: ${Object.keys(base.imports).length} inherited, ${entries.length} new entries`);
-    if (!entries.length) continue;
-    const outDir = join(directory, 'layers', name);
-    const compiled = await api.buildInstalledDependencyRuntime({
-      root, target, outDir, entries, resolvedEntries: Object.fromEntries(entries.map(entry => [entry, discovered[entry]![target]])),
-      external: Object.fromEntries(Object.entries(base.imports).map(([key, value]) => [key, join(directory, value)])), externalVersions: versions,
-    });
-    const prefix = (file: string) => `layers/${name}/${file}`;
-    Object.assign(base.imports, Object.fromEntries(Object.entries(compiled.imports).map(([key, value]) => [key, prefix(value)])));
-    Object.assign(base.integrity, Object.fromEntries(Object.entries(compiled.integrity).map(([key, value]) => [prefix(key), value])));
-    Object.assign(base.inputs, compiled.inputs);
-    base.styles.push(...compiled.styles.map(prefix));
-    writeFileSync(`${path}.new`, JSON.stringify(base, null, 2));
-    renameSync(`${path}.new`, path);
   }
 }
 
@@ -164,11 +143,6 @@ export async function buildLayer(options: {
   options.progress.detail(`${name}: checking ${Object.keys(supplemental).length} public browser exports`);
   const browser = await api.buildBrowserRuntimeExports({ root, entries: supplemental, inherited: [clicky, facet], outDir: join(root, catalogPath, name), runtimeBase: `${catalogPackage}@${catalogVersion}/${name}/` });
   for (const specifier of Object.keys(supplemental)) if (!Object.hasOwn(browser.fragment.imports, specifier)) delete entries[specifier];
-  await compileRuntimeLayer({ ...options, discovered: entries });
   Object.assign(versions, Object.fromEntries(Object.entries(entries).map(([specifier, entry]) => [owner(specifier), entry.version])));
   return browser;
-}
-
-export function inheritCompiledLayers(source: string, root: string): void {
-  snapshotTree(join(source, 'page-runtime'), join(root, 'page-runtime'));
 }
