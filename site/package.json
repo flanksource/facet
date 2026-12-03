@@ -1,0 +1,35 @@
+{
+  "name": "facet-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Rspress landing page and docs site for facet. Its own package and workspace, so it never touches the library build.",
+  "scripts": {
+    "dev": "rspress dev --port 5303",
+    "build": "rspress build",
+    "preview": "rspress preview --port 5303",
+    "typecheck": "tsc -p tsconfig.json",
+    "render:diagrams": "cd diagrams && facet html how-facet-works.tsx how-facet-works-narrow.tsx --live --inline -o ../content/public/diagrams",
+    "review:diagrams": "cd diagrams && facet png how-facet-works.tsx --live --viewport 1100x800 --autocrop -o ../../.tmp/site/diagrams && facet png how-facet-works-narrow.tsx --live --viewport 560x900 --autocrop -o ../../.tmp/site/diagrams",
+    "render:hero": "node scripts/render-hero.mjs"
+  },
+  "devDependencies": {
+    "@flanksource/clicky-ui": "0.3.82",
+    "@flanksource/icons": "^1.0.66",
+    "@fontsource-variable/inter": "^5.2.8",
+    "@fontsource/fira-code": "^5.2.7",
+    "@rspress/core": "^2.1.5",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-query": "^5.108.4",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "clsx": "^2.1.1",
+    "motion": "^14.14.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "tailwind-merge": "^3.7.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  }
+}
