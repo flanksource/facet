@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { stageRenderingRuntime } from './runtime-files.js';
+import { writePublishedRuntime } from '../test/fixtures/published-runtime.js';
 
 let root: string;
 const write = (file: string, content: string) => { mkdirSync(resolve(file, '..'), { recursive: true }); writeFileSync(file, content); };
@@ -23,19 +24,13 @@ it('ships tool dependencies and precompiled libraries without build, editor or i
   write(join(source, 'node_modules/example-native/addon.node'), 'native binding');
   write(join(source, 'node_modules/example-editor/package.json'), '{"name":"example-editor","version":"1.0.0"}');
   write(join(source, 'node_modules/example-editor/index.js'), 'editor');
-  write(join(source, 'node_modules/@flanksource/facet/package.json'), '{"name":"@flanksource/facet","version":"1.0.0","exports":{".":"./dist/components/index.js","./cli":"./cli/dist/index.mjs"}}');
+  writePublishedRuntime(source);
   write(join(source, 'node_modules/@flanksource/facet/dist/components/index.js'), 'export const component = true;');
-  write(join(source, 'node_modules/@flanksource/facet/dist/runtime/importmap.json'), '{"imports":{}}');
-  write(join(source, 'node_modules/@flanksource/facet/dist/runtime/barrels.json'), '{}');
   write(join(source, 'node_modules/@flanksource/facet/dist/runtime/duplicated.js'), 'duplicate fragment');
   write(join(source, 'node_modules/@flanksource/facet/cli/dist/index.mjs'), 'duplicate CLI');
   write(join(source, 'node_modules/@flanksource/facet/dist/styles.css'), '.facet {}');
   write(join(source, 'node_modules/@flanksource/facet/LICENSE'), 'required license');
   write(join(source, 'packages/facet.tgz'), 'cached archive');
-  for (const target of ['node', 'browser']) {
-    write(join(source, 'page-runtime', target, 'runtime.json'), '{"imports":{"@flanksource/facet":"entry.mjs"}}');
-    write(join(source, 'page-runtime', target, 'entry.mjs'), 'export const component = true; export default component;');
-  }
   await stageRenderingRuntime({ root: source, out, packages: ['example-tool', '@flanksource/facet'] });
   expect(readFileSync(join(out, 'node_modules/example-tool/index.js'), 'utf8')).toContain('tool');
   expect(readFileSync(join(out, 'node_modules/example-tool/index.js'), 'utf8')).not.toContain('sourceMappingURL=removed.map');
@@ -44,7 +39,8 @@ it('ships tool dependencies and precompiled libraries without build, editor or i
   expect(readFileSync(join(out, 'node_modules/@flanksource/facet/dist/styles.css'), 'utf8')).toBe('.facet {}');
   expect(readFileSync(join(out, 'node_modules/@flanksource/facet/LICENSE'), 'utf8')).toBe('required license');
   expect(JSON.parse(readFileSync(join(out, 'node_modules/@flanksource/facet/package.json'), 'utf8')).exports).not.toHaveProperty('./cli');
-  expect(['page-runtime/node/runtime.json', 'page-runtime/browser/runtime.json', 'pnpm-lock.yaml'].every(file => existsSync(join(out, file)))).toBe(true);
+  expect(['browser-packages/facet/entry.mjs', 'pnpm-lock.yaml'].every(file => existsSync(join(out, file)))).toBe(true);
+  expect(existsSync(join(out, 'page-runtime'))).toBe(false);
   expect(['packages', 'node_modules/example-editor', 'node_modules/example-tool/index.js.map', 'node_modules/example-tool/index.d.ts', 'node_modules/example-tool/test', 'node_modules/@flanksource/facet/cli', 'node_modules/@flanksource/facet/dist/runtime/duplicated.js'].filter(file => existsSync(join(out, file)))).toEqual([]);
   const exported = JSON.parse(readFileSync(join(out, 'node_modules/@flanksource/facet/package.json'), 'utf8')).exports['.'];
   rmSync(source, { recursive: true, force: true });
@@ -65,17 +61,12 @@ it('fails on an unresolved required tool dependency', async () => {
   await expect(stageRenderingRuntime({ root: join(root, 'source'), out: join(root, 'out'), packages: ['example-tool'] })).rejects.toThrow(/missing-native/);
 });
 
-it('keeps the owning library license when a bundled module has a nested package.json', async () => {
+it('keeps the owning library license from the browser package index', async () => {
   const source = join(root, 'source');
   const out = join(root, 'out');
-  const module = join(source, 'node_modules/@example/icons/lib/index.js');
   write(join(source, 'package.json'), '{"name":"render-fixture"}');
   write(join(source, 'pnpm-lock.yaml'), 'lockfileVersion: 9');
-  write(join(source, 'node_modules/@example/icons/package.json'), '{"name":"@example/icons","version":"1.0.0","license":"MIT"}');
-  write(join(source, 'node_modules/@example/icons/LICENSE'), 'bundled library license');
-  write(join(source, 'node_modules/@example/icons/lib/package.json'), '{"type":"module"}');
-  write(module, 'export const icon = true;');
-  for (const target of ['node', 'browser']) write(join(source, 'page-runtime', target, 'runtime.json'), JSON.stringify({ inputs: { [module]: 'input-hash' } }));
+  writePublishedRuntime(source);
   await stageRenderingRuntime({ root: source, out, packages: [] });
   expect(readFileSync(join(out, 'licenses/@example/icons@1.0.0/LICENSE'), 'utf8')).toBe('bundled library license');
   expect(existsSync(join(out, 'licenses/undefined@undefined'))).toBe(false);

@@ -13,6 +13,8 @@ import * as compilerApi from '@flanksource/page-runtime/build/dependencies';
 import { stageRenderingRuntime } from './runtime-files.js';
 import { buildRuntimeBase, installRuntimePeers } from '../src/runtime/build-layers.js';
 import { createRuntimeBuildProgress } from '../src/runtime/build-progress.js';
+import { readBuildGit, type RuntimeBuildGit } from '../src/runtime/build-git.js';
+import type { RuntimePayload } from '../src/runtime/payload.js';
 
 const run = promisify(execFile);
 
@@ -21,6 +23,8 @@ export async function packageRuntime(options: {
   out: string;
   facet: { version: string; repository: { type: string; url: string } };
   dependencies: string[];
+  git?: RuntimeBuildGit | undefined;
+  npm?: true | undefined;
 }): Promise<void> {
   if (existsSync(join(options.root, '.npmrc'))) throw new Error('Runtime environment still contains installation credentials');
   const { version, repository } = options.facet;
@@ -34,7 +38,15 @@ export async function packageRuntime(options: {
     await run('tar', ['-czf', archive, '-C', projection, '.'], { maxBuffer: 16 * 1024 * 1024 });
   } finally { rmSync(projection, { recursive: true, force: true }); }
   const target = runtimePlatform();
-  writeFileSync(join(options.out, 'default-runtime.json'), JSON.stringify({ schema: 1, facetVersion: version, target, versions, sha256: createHash('sha256').update(readFileSync(archive)).digest('hex') }, null, 2));
+  const bytes = readFileSync(archive);
+  const payload: RuntimePayload = {
+    schema: 1, facetVersion: version, target, versions,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    builtAt: new Date().toISOString(), archiveBytes: bytes.length,
+    ...(options.git && { git: options.git }),
+    ...(options.npm && { npm: options.npm }),
+  };
+  writeFileSync(join(options.out, 'default-runtime.json'), JSON.stringify(payload, null, 2));
   writeFileSync(join(options.out, 'package.json'), JSON.stringify({
     name: `@flanksource/facet-runtime-${runtimePlatformName()}`,
     version,
@@ -80,7 +92,17 @@ export function runtimeInstallManifest(options: { manifest: Record<string, unkno
   return { ...options.manifest, dependencies: { ...options.dependencies, ...local }, pnpm: { ...pnpm, overrides: { ...pnpm?.overrides, ...local } } };
 }
 
+function containerBuildGit(): RuntimeBuildGit | undefined {
+  const { GIT_COMMIT: commit, GIT_TAG: tag, GIT_DIRTY: dirty } = process.env;
+  if (!dirty && !tag) return undefined;
+  if (!commit || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit) || (dirty !== 'true' && dirty !== 'false')) {
+    throw new Error('Container runtime provenance requires a full GIT_COMMIT and GIT_DIRTY=true or false');
+  }
+  return { commit, ...(tag && { tag }), dirty: dirty === 'true' };
+}
+
 export async function buildDefaultRuntime(repoRoot: string): Promise<void> {
+  const git = await readBuildGit(repoRoot) ?? containerBuildGit();
   mkdirSync(join(repoRoot, '.tmp'), { recursive: true });
   const scratch = mkdtempSync(join(repoRoot, '.tmp/build-runtime-'));
   try {
@@ -126,7 +148,8 @@ export async function buildDefaultRuntime(repoRoot: string): Promise<void> {
     rmSync(join(root, '.npmrc'));
     const out = join(repoRoot, 'cli/assets/runtimes', runtimePlatformName());
     progress.stage('publish', 'Packaging the installed runtime');
-    await packageRuntime({ root, out, facet, dependencies: Object.keys(dependencies) });
+    const npm = process.env.FACET_NPM_RELEASE === 'true' && git?.tag === `v${facet.version}` && !git.dirty && !archives['@flanksource/clicky-ui'];
+    await packageRuntime({ root, out, facet, dependencies: Object.keys(dependencies), git, npm: npm ? true : undefined });
     progress.done(`Prepared Facet runtime ${facet.version}`);
     console.log(`Prepared installed runtime ${out}`);
   } finally { rmSync(scratch, { recursive: true, force: true }); }

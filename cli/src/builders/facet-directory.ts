@@ -99,6 +99,13 @@ if (Number(tailwindVersion.split('.')[0]) !== 4) {
   throw new Error(\`Found tailwindcss \${tailwindVersion}; facet requires Tailwind CSS v4 (with @tailwindcss/vite). Upgrade tailwindcss to ^4 and install @tailwindcss/vite.\`);
 }`;
 
+// The plugin imports the dependency compiler dynamically. Vite's 'runner' config loader closes its
+// module runner before calling the exported config function, so that import must happen here, while
+// the config module is still being evaluated; inside the function it fails with "Vite module runner
+// has been closed".
+const RUNTIME_PLUGIN_AT_MODULE_SCOPE = (target: 'node' | 'browser') =>
+  `const facetRuntime = await facetRuntimePlugin(__dirname, '${target}');`;
+
 export interface FacetPackageOverride {
   kind: 'directory' | 'tarball';
   path: string;
@@ -493,6 +500,8 @@ import { createRequire } from 'module';${imports}
 
 ${TAILWIND_V4_GUARD}
 
+${RUNTIME_PLUGIN_AT_MODULE_SCOPE('node')}
+
 export default defineConfig(async () => {
   const tailwindPlugins = [tailwind()];
   const mdxPlugin = {
@@ -521,7 +530,7 @@ export default defineConfig(async () => {
   ${this.redactDefine()}
   cacheDir: resolve(__dirname, '.vite'),
   plugins: [
-    { ...await facetRuntimePlugin(__dirname, 'node'), enforce: 'pre' },
+    { ...facetRuntime, enforce: 'pre' },
     ...tailwindPlugins,
     mdxPlugin,
     react({
@@ -641,6 +650,8 @@ import { createRequire } from 'module';${imports}
 
 ${TAILWIND_V4_GUARD}
 
+${RUNTIME_PLUGIN_AT_MODULE_SCOPE('browser')}
+
 export default defineConfig(async () => {
   const tailwindPlugins = [tailwind()];
   const mdxPlugin = {
@@ -664,7 +675,7 @@ export default defineConfig(async () => {
   cacheDir: resolve(__dirname, '.vite'),
   optimizeDeps: { noDiscovery: true, include: [] },
   plugins: [
-    { ...await facetRuntimePlugin(__dirname, 'browser'), enforce: 'pre' },
+    { ...facetRuntime, enforce: 'pre' },
     ...tailwindPlugins,
     // enforce: 'pre' — in dev mode plugin-react's transform runs before
     // array-ordered plugins, so MDX must be hoisted to the pre stage or
@@ -1137,6 +1148,18 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
    * Copy embedded styles.css to .facet/src/
    */
   copyStylesCss(): void {
+    const runtime = join(this.facetRoot, 'runtime.json');
+    const graph = existsSync(runtime) ? JSON.parse(readFileSync(runtime, 'utf8')).graph : undefined;
+    let stylesheet = pageStyles.entry;
+    if (graph) {
+      const modulePath = (name: string) => {
+        const path = graph.files[graph.map.imports[`@flanksource/facet/${name}`]];
+        if (!path) throw new Error(`Published runtime is missing @flanksource/facet/${name}`);
+        return JSON.stringify(path);
+      };
+      stylesheet = stylesheet.replace('"@flanksource/facet/tailwind-preset"', modulePath('tailwind-preset'));
+      writeFileSync(join(this.facetRoot, 'facet-font-scale.mjs'), `export { facetFontScale as default } from ${modulePath('page-styles')};\n`);
+    }
     const installedStyles = join(this.facetRoot, 'node_modules/@flanksource/facet/dist/styles.css');
     const facetOverride = this.skipModules ? undefined : resolveFacetPackageOverride();
     const stylesPath = existsSync(installedStyles)
@@ -1171,7 +1194,7 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
       : normalizedTemplateFile;
     const postProcessV4 = [
       ...postProcessLines,
-      pageStyles.entry,
+      stylesheet,
       `@source "./src/${staticSource}";`,
       '@source "./rendered-content.html";',
       '',
@@ -1185,7 +1208,7 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
     // Utilities such as p-8 read theme values, so the entry needs the theme; facet.css already emits its
     // (font-scaled) variables, so the theme is only referenced here.
     const liveTailwind = [
-      pageStyles.entry
+      stylesheet
         .replace('@import "tailwindcss/theme.css" layer(theme);', '@import "tailwindcss/theme.css" theme(reference);')
         .replace('@theme {', '@theme reference {'),
       `@source "./src/${staticSource}";`,

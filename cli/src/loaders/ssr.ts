@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { readFileSync, writeFileSync, readdirSync, rmSync, existsSync, mkdirSync, renameSync, utimesSync } from 'node:fs';
 import { Console } from 'node:console';
 import { createInterface } from 'node:readline';
+import type { readPublishedGraph } from '../runtime/published-graph.js';
+import type { ComponentType } from 'react';
 
 interface LoaderArgs {
   facetRoot: string;
@@ -88,7 +90,24 @@ function extractCSS(distDir: string): string {
   }
 }
 
+type RuntimeModules =
+  | { graph: ReturnType<typeof readPublishedGraph>; compiled?: never }
+  | { graph?: never; compiled: { node: { root: string; imports: Record<string, string> } } };
+
 async function load(args: LoaderArgs): Promise<LoaderResult> {
+  const runtime = JSON.parse(readFileSync(join(args.facetRoot, 'runtime.json'), 'utf8')) as RuntimeModules;
+  if (!runtime.graph) return render(args, runtime, file => import(pathToFileURL(file).href));
+  // Use native imports for the graph even when Oxc loads the CLI from source.
+  const { activatePublishedRuntime, importRuntimeModule } = createRequire(join(args.facetRoot, 'package.json'))('./facet-runtime.mjs');
+  const hooks = activatePublishedRuntime(runtime.graph);
+  try {
+    return await render(args, runtime, importRuntimeModule);
+  } finally {
+    hooks.deregister();
+  }
+}
+
+async function render(args: LoaderArgs, runtime: RuntimeModules, importModule: (file: string) => Promise<unknown>): Promise<LoaderResult> {
   const { facetRoot, data, verbosity, cacheKey } = args;
   const profileEnabled = process.env.FACET_PROFILE === '1' || verbosity >= 3;
   const startedAt = performance.now();
@@ -101,9 +120,11 @@ async function load(args: LoaderArgs): Promise<LoaderResult> {
 
   // The renderer and template share the compiled runtime's React instance.
   const facetRequire = createRequire(join(facetRoot, 'package.json'));
-  const runtime = JSON.parse(readFileSync(join(facetRoot, 'runtime.json'), 'utf8')).compiled.node;
-  const rdsMod = await import(pathToFileURL(join(runtime.root, runtime.imports['react-dom/server'])).href);
-  const react = await import(pathToFileURL(join(runtime.root, runtime.imports.react)).href);
+  const entry = (name: string) => runtime.graph
+    ? runtime.graph.files[runtime.graph.map.imports[name]!]!
+    : join(runtime.compiled.node.root, runtime.compiled.node.imports[name]!);
+  const rdsMod = await importModule(entry('react-dom/server')) as typeof import('react-dom/server') & { default?: typeof import('react-dom/server') };
+  const react = await importModule(entry('react')) as typeof import('react');
   const renderToString = rdsMod.renderToString ?? rdsMod.default?.renderToString;
   let stageStart = stageMark('import-react', startedAt);
 
@@ -166,7 +187,7 @@ async function load(args: LoaderArgs): Promise<LoaderResult> {
     }
     const moduleFile = moduleFiles[0]!;
 
-    const module = await import(pathToFileURL(join(outDir, moduleFile)).href);
+    const module = await importModule(join(outDir, moduleFile)) as { default?: ComponentType<{ data: LoaderArgs['data'] }> };
     const Component = module.default;
     if (typeof Component !== 'function') {
       throw new Error('Template must export a React component function');

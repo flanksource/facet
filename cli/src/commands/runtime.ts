@@ -60,6 +60,65 @@ Examples:
       const runtime = await buildNamedRuntime({ name, project, version, progress: createRuntimeBuildProgress(process.stderr) });
       console.log(runtime.root);
     });
+  runtime.command('default').description('Show, set or clear the cache default runtime that facet or clicky-ui renders with')
+    .argument('[source]', 'a Facet or Clicky UI checkout whose build published a runtime, or facet[@version] / clicky-ui[@version] from the cache')
+    .option('--link', 'Follow every later build of the checkout instead of copying the current one')
+    .option('--clear <library>', 'Stop using the cache default for facet or clicky-ui')
+    .addHelpText('after', `
+A cache default replaces the runtime this CLI ships with for one library, whatever the Facet version,
+as long as it was built for the same runtime contract, platform and Node ABI. Without arguments the
+command prints the runtimes the next render will use.
+
+Examples:
+  facet runtime default
+  facet runtime default ~/src/facet --link
+  facet runtime default facet@0.1.81
+  facet runtime default --clear clicky-ui`)
+    .action(async (source: string | undefined, { link = false, clear }: { link?: boolean; clear?: string }) => {
+      const { clearDefaultRuntime, runtimeLibraryPackages, setDefaultRuntime } = await import('../runtime/default.js');
+      if (clear !== undefined) {
+        if (source !== undefined) throw new Error('--clear takes no source');
+        if (!Object.hasOwn(runtimeLibraryPackages, clear)) throw new Error(`--clear takes facet or clicky-ui, not ${clear}`);
+        console.log(clearDefaultRuntime(clear as keyof typeof runtimeLibraryPackages) ? `Cleared the ${clear} cache default` : `No ${clear} cache default was set`);
+        return;
+      }
+      if (source !== undefined) {
+        const pointer = await setDefaultRuntime({ source, link });
+        console.log(pointer.mode === 'link' ? `${pointer.name} now follows ${pointer.cache}` : `${pointer.name} now uses ${pointer.name}@${pointer.version} (${pointer.id})`);
+        return;
+      }
+      const { resolveRuntimeChain } = await import('../runtime/chain.js');
+      const chain = await resolveRuntimeChain();
+      for (const notice of chain.notices) console.error(notice);
+      for (const link of chain.links) console.log(`${link.library.padEnd(9)}  ${link.version.padEnd(10)}  ${link.source === 'default' ? `cache default (${link.mode === 'link' ? 'linked' : 'installed'})` : link.source === 'store' ? 'cache' : 'bundled'}  ${link.root}`);
+    });
+  runtime.command('publish').description("Publish a built Facet or Clicky UI checkout as a runtime in its .tmp/facet-runtime, optionally as the cache default")
+    .argument('[checkout]', 'the Facet checkout, or Clicky UI\'s packages/ui', '.')
+    .option('--link', 'Make the cache default follow every later publication of this checkout')
+    .option('--install', 'Copy this publication into the shared cache and make it the cache default')
+    .addHelpText('after', `
+Run it after the library's build: it takes the library's own package and exactly the third-party files
+its import map lists from the checkout's installed dependencies, so it needs no install of its own.
+pnpm run build link and pnpm run build install run it for you.`)
+    .action(async (checkout: string, { link = false, install = false }: { link?: boolean; install?: boolean }) => {
+      if (link && install) throw new Error('Choose one of --link and --install');
+      const { publishLibraryRuntime } = await import('../runtime/library-runtime.js');
+      const runtime = await publishLibraryRuntime({ checkout, setDefault: link ? 'link' : install ? 'install' : undefined });
+      console.log(runtime.root);
+    });
+  runtime.command('resolve').description('Print the runtimes the next render will use, base first')
+    .option('--json', 'Print the resolved chain as JSON')
+    .action(async ({ json }: { json?: boolean }) => {
+      const { resolveRuntimeChain } = await import('../runtime/chain.js');
+      const { id, label, links, roots, tools, notices } = await resolveRuntimeChain();
+      const resolved = { id, label, links: links.map(({ library, version, source, mode, root }) => ({ library, version, source, mode, root })), roots, tools, notices };
+      if (json) console.log(JSON.stringify(resolved, null, 2));
+      else {
+        for (const notice of notices) console.error(notice);
+        console.log(label);
+        for (const { directory, libraries } of roots) console.log(`  ${directory}${libraries?.length ? `  (${libraries.join(', ')})` : '  (tools)'}`);
+      }
+    });
   runtime.command('delete <name[@version]>').description('Delete one installed runtime version').action(async (selector: string) => {
     const deleted = await deleteNamedRuntime(sharedRuntimeCacheRoot(), selector);
     console.log(`Deleted ${selector.split('@')[0]}@${deleted.version}`);

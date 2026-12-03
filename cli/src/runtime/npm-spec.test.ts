@@ -53,14 +53,16 @@ describe('resolveRuntimeSpec', () => {
   it.each([
     ['this CLI\'s Facet when its peer accepts the release', '0.3.82', '0.1.77'],
     ['the highest published Facet whose peer accepts the release', '0.3.74', '0.1.81'],
-  ])('pairs Clicky UI with %s', async (_case, clickyVersion, expected) => {
+    ['a published Facet when this CLI is a local build', '0.3.82', '0.1.81', '0.1.99'],
+  ])('pairs Clicky UI with %s', async (_case, clickyVersion, expected, currentVersion) => {
     const facets = { versions: {
+      '0.1.77': { version: '0.1.77', peerDependencies: { [clicky]: '0.3.82' } },
       '0.1.79': { version: '0.1.79' },
       '0.1.80': { version: '0.1.80', peerDependencies: { [clicky]: '0.3.74' } },
       '0.1.81': { version: '0.1.81', peerDependencies: { [clicky]: '^0.3.70' } },
       '0.2.0-rc.1': { version: '0.2.0-rc.1', peerDependencies: { [clicky]: '*' } },
     } };
-    const current = { version: '0.1.77', peerDependencies: { [clicky]: '0.3.82' } };
+    const current = { version: currentVersion ?? '0.1.77', peerDependencies: { [clicky]: '0.3.82' } };
     expect(await facetForClicky({ clickyVersion, current, fetchJson: async () => facets })).toBe(expected);
   });
 

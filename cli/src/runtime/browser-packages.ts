@@ -1,9 +1,9 @@
 import { readFile, realpath } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { extname, join, relative, sep } from 'node:path';
+import { extname, join } from 'node:path';
 import { LOCAL_RELEASE_TIME, type PackageHandler } from '@flanksource/page-runtime/dev';
 import { clicky, facet, readRuntimeLayers } from './layers.js';
-import { readBrowserFragments } from './named-browser.js';
+import { readPublishedGraph, type RuntimeRoot } from './published-graph.js';
 
 const packagePath = /^\/((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)(?:@([a-zA-Z0-9][a-zA-Z0-9.+_-]*)\/(.*))?$/;
 const assetTypes: Record<string, string> = {
@@ -14,22 +14,24 @@ const assetTypes: Record<string, string> = {
 export const upstreamRegistry = 'https://registry.npmjs.org';
 export const upstreamOrigin = 'https://unpkg.com';
 
-export async function packagedBrowserPackages(root: string) {
-  const layers = readRuntimeLayers(root);
-  if (!layers) throw new Error(`Browser package catalog is missing from the installed runtime at ${root}; rebuild or reinstall Facet`);
-  const { browserPackages, browserCatalog } = layers;
-  const files = new Set(Object.keys(browserCatalog.integrity));
-  for (const fragment of readBrowserFragments(root)) for (const file of Object.keys(fragment.integrity)) files.add(file);
-  const managed = Object.fromEntries([clicky, facet].map(name => [name, layers.versions[name]]));
+/** Serves the browser packages of a runtime chain (base first), each file from the runtime the composed graph took it from. */
+export async function packagedBrowserPackages(roots: RuntimeRoot[]) {
+  const graph = readPublishedGraph(roots);
+  const browserCatalog = graph.catalog;
+  const files = new Map(Object.entries(graph.files).map(([url, path]) => [url.slice('/npm/'.length), path]));
+  const managed = Object.fromEntries([clicky, facet].map(name => [name, graph.versions[name]!]));
   const metadata = new Map<string, unknown>();
   for (const [name, version] of Object.entries(managed)) {
     const id = `${name}@${version}`;
+    const root = graph.roots.find(({ libraries }) => libraries.includes(name))!.root;
+    const browserPackages = readRuntimeLayers(root)!.browserPackages;
     const entry = Object.hasOwn(browserPackages, id) ? browserPackages[id] : undefined;
-    if (!entry) throw new Error(`Browser package ${id} is missing from the installed runtime at ${root}`);
-    const manifest = JSON.parse(await readFile(join(root, entry.path, 'package.json'), 'utf8'));
+    if (!entry) throw new Error(`Browser package ${id} is missing from the runtime at ${root}`);
+    const packageRoot = await realpath(join(root, entry.path));
+    const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'));
     if (manifest.name !== name || manifest.version !== version) throw new Error(`Browser package ${id} has an unexpected package manifest`);
     metadata.set(name, { name, versions: { [version]: manifest }, time: { [version]: LOCAL_RELEASE_TIME } });
-    for (const file of ['package.json', 'dist/runtime/importmap.json', 'dist/runtime/barrels.json']) files.add(`${id}/${file}`);
+    for (const file of ['package.json', 'dist/runtime/importmap.json', 'dist/runtime/barrels.json']) files.set(`${id}/${file}`, join(packageRoot, file));
   }
 
   async function serve(request: IncomingMessage, response: ServerResponse, options: { path: string; query: string; external?: PackageHandler }) {
@@ -46,12 +48,7 @@ export async function packagedBrowserPackages(root: string) {
         response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=31536000, immutable' });
         response.end(request.method === 'HEAD' ? undefined : JSON.stringify(manifest));
       } else if (file && files.has(`${id}/${file}`)) {
-        const entry = Object.hasOwn(browserPackages, id) ? browserPackages[id] : undefined;
-        if (!entry) throw new Error(`Browser package ${id} is missing from the runtime catalog`);
-        const packageRoot = await realpath(join(root, entry.path));
-        const path = await realpath(join(packageRoot, file));
-        if (relative(packageRoot, path).startsWith(`..${sep}`)) throw new Error(`Invalid runtime asset for ${id}/${file}`);
-        const contents = await readFile(path);
+        const contents = await readFile(files.get(`${id}/${file}`)!);
         response.writeHead(200, { 'content-type': assetTypes[extname(file)] ?? 'application/octet-stream', 'content-length': contents.byteLength, 'cache-control': 'public, max-age=31536000, immutable' });
         response.end(request.method === 'HEAD' ? undefined : contents);
       } else if (options.external) {

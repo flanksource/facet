@@ -9,6 +9,21 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
+import type { Logger } from 'vite';
+
+/** Vite logs a failing import once per transform request; report each underlying error once. */
+export function dedupeErrors(logger: Logger): Logger {
+  const seen = new Set<string>();
+  return {
+    ...logger,
+    error(msg, options) {
+      const key = options?.error?.message ?? msg;
+      if (seen.has(key)) return;
+      seen.add(key);
+      logger.error(msg, options);
+    },
+  };
+}
 
 function parseArgs(): { facetRoot: string } {
   const args = process.argv.slice(2);
@@ -22,6 +37,10 @@ function parseArgs(): { facetRoot: string } {
 export async function runDevLoader(): Promise<void> {
   const { facetRoot } = parseArgs();
   const runtime = JSON.parse(readFileSync(join(facetRoot, 'runtime.json'), 'utf8'));
+  if (runtime.graph) {
+    const { activatePublishedRuntime } = createRequire(join(facetRoot, 'package.json'))('./facet-runtime.mjs');
+    activatePublishedRuntime(runtime.graph);
+  }
 
   // Resolve Vite from .facet/node_modules, not the CLI's own deps (ESM import()
   // ignores NODE_PATH, so resolve explicitly relative to .facet).
@@ -30,6 +49,7 @@ export async function runDevLoader(): Promise<void> {
   // (Bun hoists the named exports), so fall back to it.
   const viteMod = await import(pathToFileURL(facetRequire.resolve('vite')).href);
   const createServer = (viteMod.createServer ?? viteMod.default?.createServer) as typeof import('vite').createServer;
+  const createLogger = (viteMod.createLogger ?? viteMod.default?.createLogger) as typeof import('vite').createLogger;
 
   // Vite logs to stdout by default; redirect to stderr so the FACET_DEV_URL
   // handshake line is the only thing on stdout.
@@ -41,7 +61,8 @@ export async function runDevLoader(): Promise<void> {
     configLoader: 'runner',
     root: facetRoot,
     logLevel: 'error',
-    server: { port: 0, strictPort: false, host: '127.0.0.1', fs: { allow: [facetRoot, runtime.root, runtime.compiled.browser.root, runtime.compiledCache] } },
+    customLogger: dedupeErrors(createLogger('error')),
+    server: { port: 0, strictPort: false, host: '127.0.0.1', fs: { allow: [facetRoot, runtime.root, runtime.compiled?.browser.root ?? runtime.root, runtime.compiledCache] } },
     optimizeDeps: { noDiscovery: true, include: [] },
   });
 

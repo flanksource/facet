@@ -76,8 +76,8 @@ async function prepareClientWorkspace(options: ViteServerOptions, mode: 'preview
     facetDir.generateTsConfig();
     facetDir.generateClientScaffold(data, mode);
 
-    if (runtime) await prepareModules(facetDir, logger);
-    else await timings.measure('dependency-install', () => prepareModules(facetDir, logger, options.skipModules, options.clearCache));
+    if (runtime) await prepareModules(facetDir, logger, { linkSources: mode === 'export' });
+    else await timings.measure('dependency-install', () => prepareModules(facetDir, logger, options));
     facetDir.copyStylesCss();
     facetDir.generateEntryWrapper();
     options.signal?.throwIfAborted();

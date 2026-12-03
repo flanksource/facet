@@ -19,7 +19,10 @@ import { resolveChromePath } from '../utils/pdf-generator.js';
 import { VERSION } from '../version-generated.js';
 import { assetPath } from '../utils/assets.js';
 import { loadSharp } from '../utils/sharp.js';
-import { checkGlobalModuleStore, fixGlobalModuleStore, checkNativeBindings, checkOxcNode, checkTailwindBin } from './doctor-runtime.js';
+import {
+  checkActiveRuntime, fixGlobalModuleStore, checkNativeBindings, checkOxcNode, checkTailwindBin,
+  inspectRuntimes, renderRuntimeInventory, type RuntimeInspection,
+} from './doctor-runtime.js';
 
 type CheckStatus = 'pass' | 'warn' | 'fail';
 
@@ -122,20 +125,28 @@ export async function preflight(
 export async function runDoctor(options: DoctorOptions): Promise<number> {
   const logger = new Logger(options.verbose);
   let results = await runAllChecks(options.consumerRoot);
-  results.push(checkGlobalModuleStore());
+  results.push(await checkActiveRuntime());
 
   if (options.fix) {
     const globalIndex = results.findIndex(result => result.id === 'global-modules');
     if (options.skipModules && globalIndex >= 0 && results[globalIndex].status === 'fail') {
       results[globalIndex] = await fixGlobalModuleStore();
     }
-    results = await applyFixes(results, options.consumerRoot, logger);
+    const fixLogger = options.json ? { info: (message: string) => console.error(message), warn: (message: string) => logger.warn(message) } : logger;
+    results = await applyFixes(results, options.consumerRoot, fixLogger);
   }
 
+  const { runtimes, warnings } = await inspectRuntimes();
+  if (warnings.length) results.push({
+    id: 'runtime-inventory', name: 'Runtime inventory', status: 'warn',
+    message: `${warnings.length} issue(s) while inspecting runtimes`,
+    hint: warnings.join('\n  '),
+  });
+
   if (options.json) {
-    process.stdout.write(JSON.stringify({ results }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ results, runtimes }, null, 2) + '\n');
   } else {
-    renderHuman(results, logger);
+    renderHuman(results, runtimes, logger);
   }
 
   return results.some(r => r.status === 'fail') ? 1 : 0;
@@ -144,7 +155,9 @@ export async function runDoctor(options: DoctorOptions): Promise<number> {
 
 
 
-async function applyFixes(results: CheckResult[], consumerRoot: string, logger: Logger): Promise<CheckResult[]> {
+type FixLogger = Pick<Logger, 'info' | 'warn'>;
+
+async function applyFixes(results: CheckResult[], consumerRoot: string, logger: FixLogger): Promise<CheckResult[]> {
   const fixed = [...results];
   for (let i = 0; i < fixed.length; i++) {
     const r = fixed[i];
@@ -155,7 +168,7 @@ async function applyFixes(results: CheckResult[], consumerRoot: string, logger: 
   return fixed;
 }
 
-async function tryFix(id: string, consumerRoot: string, logger: Logger): Promise<CheckResult | undefined> {
+async function tryFix(id: string, consumerRoot: string, logger: FixLogger): Promise<CheckResult | undefined> {
   switch (id) {
     case 'pnpm': {
       logger.info('[fix] running `corepack enable pnpm`');
@@ -202,7 +215,7 @@ async function tryFix(id: string, consumerRoot: string, logger: Logger): Promise
   }
 }
 
-function renderHuman(results: CheckResult[], logger: Logger): void {
+function renderHuman(results: CheckResult[], runtimes: RuntimeInspection[], logger: Logger): void {
   for (const r of results) {
     const mark = r.status === 'pass'
       ? chalk.green('✓')
@@ -212,6 +225,7 @@ function renderHuman(results: CheckResult[], logger: Logger): void {
     logger.log(`${mark} ${chalk.bold(r.name)}: ${r.message}`);
     if (r.hint) logger.log(`  ${chalk.gray('→')} ${chalk.gray(r.hint)}`);
   }
+  renderRuntimeInventory(runtimes, logger);
   const failed = results.filter(r => r.status === 'fail').length;
   const warned = results.filter(r => r.status === 'warn').length;
   if (failed > 0) {

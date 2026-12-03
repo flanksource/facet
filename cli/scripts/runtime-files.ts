@@ -2,7 +2,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync,
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseSync } from 'rolldown/utils';
-import { clicky, facet, layersFile } from '../src/runtime/layers.js';
+import { clicky, facet, layersFile, readRuntimeLayers, type RuntimeLayers } from '../src/runtime/layers.js';
+import { readPublishedGraph } from '../src/runtime/published-graph.js';
 
 interface Manifest {
   name: string;
@@ -82,19 +83,19 @@ function copyTools(options: { root: string; out: string; packages: string[] }): 
   for (const name of options.packages) if (name !== facet && name !== clicky) visit(name, options.root);
 }
 
-function copyLibrary(options: { root: string; out: string; name: string }): void {
-  const { name } = options;
+function copyLibrary(options: { root: string; out: string; name: string; graph: ReturnType<typeof readPublishedGraph> }): void {
+  const { name, graph } = options;
   const source = join(options.root, 'node_modules', name);
   const destination = join(options.out, 'node_modules', name);
-  const runtimeRoot = join(options.out, 'page-runtime/node');
-  const runtime = JSON.parse(readFileSync(join(runtimeRoot, 'runtime.json'), 'utf8')) as { imports: Record<string, string> };
   const exports: Record<string, unknown> = { './package.json': './package.json', './styles.css': './dist/styles.css' };
   mkdirSync(join(destination, 'entries'), { recursive: true });
-  for (const [specifier, entry] of Object.entries(runtime.imports)) {
+  for (const [specifier, entry] of Object.entries(graph.map.imports)) {
     if (specifier !== name && !specifier.startsWith(`${name}/`)) continue;
-    const target = join(runtimeRoot, entry);
-    const parsed = parseSync(target, readFileSync(target, 'utf8'));
-    if (parsed.errors.length) throw new Error(`Invalid precompiled rendering entry ${target}: ${parsed.errors.map(error => error.message).join('\n')}`);
+    const published = graph.files[entry]!;
+    if (!/\.m?js$/.test(published)) continue;
+    const target = join(options.out, relative(realpathSync(options.root), published));
+    const parsed = parseSync(published, readFileSync(published, 'utf8'));
+    if (parsed.errors.length) throw new Error(`Invalid precompiled rendering entry ${published}: ${parsed.errors.map(error => error.message).join('\n')}`);
     const hasDefault = parsed.module.staticExports.some(item => item.entries.some(value => value.exportName.kind === 'Default' || value.exportName.name === 'default'));
     const file = `entries/${Object.keys(exports).length}.mjs`;
     const module = JSON.stringify(relative(dirname(join(destination, file)), target).split(sep).join('/'));
@@ -118,28 +119,16 @@ function copyLibrary(options: { root: string; out: string; name: string }): void
   for (const file of readdirSync(source).filter(file => /^(?:licen[sc]e|notice|copying)(?:\.|$)/i.test(file))) cpSync(join(source, file), join(destination, file));
 }
 
-function copyLicenses(options: { root: string; out: string }): void {
-  const seen = new Set<string>();
-  for (const target of ['node', 'browser']) {
-    const runtime = JSON.parse(readFileSync(join(options.root, 'page-runtime', target, 'runtime.json'), 'utf8')) as { inputs?: Record<string, string> };
-    for (const file of Object.keys(runtime.inputs ?? {})) {
-      let directory = dirname(file);
-      while (true) {
-        if (existsSync(join(directory, 'package.json'))) {
-          const pkg = manifest(directory);
-          if (typeof pkg.name === 'string' && typeof pkg.version === 'string') break;
-        }
-        if (directory === dirname(directory)) throw new Error(`No license metadata for rendering input ${file}`);
-        directory = dirname(directory);
-      }
-      if (seen.has(directory)) continue;
-      seen.add(directory);
-      const pkg = manifest(directory);
-      const out = join(options.out, 'licenses', `${pkg.name}@${pkg.version}`);
-      mkdirSync(out, { recursive: true });
-      writeFileSync(join(out, 'package.json'), JSON.stringify({ name: pkg.name, version: pkg.version, license: pkg.license, repository: pkg.repository }));
-      for (const name of readdirSync(directory).filter(name => /^(?:licen[sc]e|notice|copying)(?:\.|$)/i.test(name))) cpSync(join(directory, name), join(out, name), { recursive: true });
-    }
+function copyLicenses(options: { root: string; out: string }, packages: RuntimeLayers['browserPackages']): void {
+  for (const pkg of Object.values(packages)) {
+    const directory = join(options.root, pkg.path);
+    const files = readdirSync(directory).filter(name => /^(?:licen[sc]e|notice|copying)(?:\.|$)/i.test(name));
+    if (!files.length) continue;
+    const out = join(options.out, 'licenses', `${pkg.name}@${pkg.version}`);
+    mkdirSync(out, { recursive: true });
+    const { name, version, license, repository } = manifest(directory);
+    writeFileSync(join(out, 'package.json'), JSON.stringify({ name, version, license, repository }));
+    for (const file of files) cpSync(join(directory, file), join(out, file), { recursive: true });
   }
 }
 
@@ -147,14 +136,17 @@ export async function stageRenderingRuntime(options: { root: string; out: string
   if (resolve(options.root) === resolve(options.out)) throw new Error('Rendering projection must not overwrite its source installation');
   mkdirSync(join(options.out, 'node_modules'), { recursive: true });
   copyTools(options);
-  cpSync(join(options.root, 'page-runtime'), join(options.out, 'page-runtime'), { recursive: true });
-  for (const name of [facet, clicky]) if (options.packages.includes(name)) copyLibrary({ ...options, name });
-  if (existsSync(join(options.root, layersFile))) {
+  const layers = readRuntimeLayers(options.root);
+  if (layers) {
+    const graph = readPublishedGraph([{ directory: options.root, layers }]);
+    for (const name of [facet, clicky]) if (options.packages.includes(name)) copyLibrary({ ...options, name, graph });
     cpSync(join(options.root, layersFile), join(options.out, layersFile));
     cpSync(join(options.root, 'browser-packages'), join(options.out, 'browser-packages'), { recursive: true, verbatimSymlinks: true });
+    copyLicenses(options, layers.browserPackages);
+  } else if (options.packages.includes(facet) || options.packages.includes(clicky)) {
+    throw new Error(`Missing browser runtime layers at ${options.root}`);
   }
   stripSourceMaps(join(options.out, 'node_modules'));
-  copyLicenses(options);
   const pkg = manifest(options.root);
   const dependencies = Object.fromEntries(options.packages.map(name => [name, manifest(join(options.out, 'node_modules', name)).version]));
   writeFileSync(join(options.out, 'package.json'), JSON.stringify({ name: 'facet-render-runtime', private: true, type: 'module', dependencies, packageManager: pkg.packageManager }, null, 2));

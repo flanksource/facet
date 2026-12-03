@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
+import { isRuntimeBuildGit, type RuntimeBuildGit } from './build-git.js';
+import { RUNTIME_CONTRACT } from './contract.js';
 import { runtimePlatformName } from './platform.js';
 import { sharedRuntimeCacheRoot } from './workspace.js';
 
@@ -11,11 +13,6 @@ const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const libraryPattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const linkKeys = ['id', 'library', 'checkout', 'build'];
 const manifestFile = 'facet-runtime.json';
-
-export interface RuntimeBuildGit {
-  commit?: string;
-  dirty: boolean;
-}
 
 export interface RuntimeLink {
   id: string;
@@ -28,8 +25,10 @@ export interface RuntimeBuild {
   id: string;
   version: string;
   builtAt: string;
+  artifactBuiltAt?: string | null;
   git?: RuntimeBuildGit;
   links?: RuntimeLink[];
+  npm?: true | undefined;
 }
 
 interface RuntimeManifest extends RuntimeBuild {
@@ -37,10 +36,16 @@ interface RuntimeManifest extends RuntimeBuild {
   name: string;
   platform: string;
   abi: string;
+  /** Absent in runtimes built before contracts existed; those are incompatible with every CLI. */
+  contract?: number;
   browserPackages: Record<string, { name: string; version: string; path: string; direct?: boolean }>;
 }
 
 export interface NamedRuntime extends RuntimeManifest { root: string }
+
+export function runtimeArtifactBuiltAt(runtime: RuntimeBuild): string | null {
+  return runtime.artifactBuiltAt === undefined ? runtime.builtAt : runtime.artifactBuiltAt;
+}
 
 let selected: NamedRuntime | undefined;
 
@@ -121,7 +126,7 @@ function readIndex(root: string): RuntimeBuild[] {
   if (!Array.isArray(entries) || entries.some(entry => !idPattern.test(entry.id) || !versionPattern.test(entry.version) || !Number.isFinite(Date.parse(entry.builtAt)))) {
     throw new Error(`Invalid runtime index at ${path}`);
   }
-  for (const { links } of entries) if (links !== undefined) validateLinks(links, path, { checkouts: false });
+  for (const entry of entries) validateBuildMetadata(entry, path, { checkouts: false });
   return entries;
 }
 
@@ -133,14 +138,24 @@ function writeIndex(root: string, entries: RuntimeBuild[]): void {
   } finally { rmSync(pending, { force: true }); }
 }
 
-function readBuild(root: string): NamedRuntime {
+function validateBuildMetadata(build: Pick<RuntimeBuild, 'artifactBuiltAt' | 'git' | 'links' | 'npm'>, path: string, options: { checkouts: boolean }): void {
+  const { artifactBuiltAt, git, links, npm } = build;
+  if (artifactBuiltAt != null && (typeof artifactBuiltAt !== 'string' || !Number.isFinite(Date.parse(artifactBuiltAt)))) {
+    throw new Error(`Invalid runtime artifact build time in ${path}`);
+  }
+  if (git !== undefined && !isRuntimeBuildGit(git)) throw new Error(`Invalid runtime Git state in ${path}`);
+  if (links !== undefined) validateLinks(links, path, options);
+  if (npm !== undefined && npm !== true) throw new Error(`Invalid runtime npm provenance in ${path}`);
+}
+
+export function readNamedRuntimeManifest(root: string): NamedRuntime {
   const path = join(root, manifestFile);
   if (!existsSync(path)) throw new Error(`Missing built Facet runtime at ${root}; run facet runtime build first`);
   const manifest = JSON.parse(readFileSync(path, 'utf8')) as RuntimeManifest;
   if (manifest.schema !== 1 || !namePattern.test(manifest.name) || !versionPattern.test(manifest.version) || !idPattern.test(manifest.id) || !manifest.browserPackages) {
     throw new Error(`Invalid Facet runtime manifest at ${path}`);
   }
-  if (manifest.links !== undefined) validateLinks(manifest.links, path, { checkouts: true });
+  validateBuildMetadata(manifest, path, { checkouts: true });
   return { ...manifest, root };
 }
 
@@ -156,13 +171,20 @@ function canonicalStore(cache: string): string {
   return existsSync(store) ? realpathSync(store) : store;
 }
 
-export function listNamedRuntimes(cache = sharedRuntimeCacheRoot()): Array<RuntimeBuild & { name: string; root: string }> {
+export function listNamedRuntimes(cache = sharedRuntimeCacheRoot(), onInvalid?: (error: unknown) => void): Array<RuntimeBuild & { name: string; root: string }> {
   const store = canonicalStore(cache);
   if (!existsSync(store)) return [];
   return readdirSync(store, { withFileTypes: true }).filter(entry => entry.isDirectory() && namePattern.test(entry.name))
     .sort((a, b) => a.name.localeCompare(b.name)).flatMap(({ name }) => {
-      const root = nameRoot(store, name);
-      return readIndex(root).map(build => ({ ...build, name, root: join(root, build.version, build.id) }));
+      try {
+        const root = nameRoot(store, name);
+        return readIndex(root).map(build => ({ ...build, name, root: join(root, build.version, build.id) }));
+      } catch (error) {
+        if (!onInvalid) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        onInvalid(new Error(`Could not read runtime ${name} at ${join(store, name)}: ${message}`, { cause: error }));
+        return [];
+      }
     });
 }
 
@@ -170,13 +192,18 @@ export async function publishNamedRuntime(options: {
   cache: string;
   name: string;
   version: string;
+  artifactBuiltAt?: string | null;
   git?: RuntimeBuildGit | undefined;
   links?: RuntimeLink[] | undefined;
+  npm?: true | undefined;
   prepare: (root: string) => Promise<RuntimeManifest['browserPackages']>;
 }): Promise<NamedRuntime> {
-  const { cache, name, version, git, links, prepare } = options;
+  const { cache, name, version, artifactBuiltAt, git, links, npm, prepare } = options;
   if (parseName(`${name}@${version}`).name !== name) throw new Error(`Invalid runtime name ${name}`);
-  if (links !== undefined) validateLinks(links, `runtime ${name}@${version}`, { checkouts: true });
+  const metadata = {
+    ...(artifactBuiltAt !== undefined && { artifactBuiltAt }), ...(git && { git }), ...(links && { links }), ...(npm && { npm }),
+  };
+  validateBuildMetadata(metadata, `runtime ${name}@${version}`, { checkouts: true });
   mkdirSync(join(cache, 'named-runtimes'), { recursive: true });
   const root = nameRoot(canonicalStore(cache), name);
   mkdirSync(root, { recursive: true });
@@ -184,8 +211,8 @@ export async function publishNamedRuntime(options: {
   try {
     const browserPackages = await prepare(staging);
     return await withRuntimeLock(root, () => {
-      const build: RuntimeBuild = { id: randomUUID(), version, builtAt: new Date().toISOString(), ...(git && { git }), ...(links && { links }) };
-      const manifest: RuntimeManifest = { schema: 1, ...build, name, platform: runtimePlatformName(), abi: process.versions.modules, browserPackages };
+      const build: RuntimeBuild = { id: randomUUID(), version, builtAt: new Date().toISOString(), ...metadata };
+      const manifest: RuntimeManifest = { schema: 1, ...build, name, platform: runtimePlatformName(), abi: process.versions.modules, contract: RUNTIME_CONTRACT, browserPackages };
       const versions = readIndex(root).filter(entry => entry.version !== version);
       const versionRoot = join(root, version);
       mkdirSync(versionRoot, { recursive: true });
@@ -201,11 +228,14 @@ export async function publishNamedRuntime(options: {
 }
 
 function openBuild(root: string, managed: boolean): NamedRuntime & { close(): void } {
-  const runtime = readBuild(root);
+  const runtime = readNamedRuntimeManifest(root);
   if (runtime.platform !== runtimePlatformName() || runtime.abi !== process.versions.modules) {
     throw new Error(`Facet runtime ${runtime.name}@${runtime.version} targets ${runtime.platform} / Node ABI ${runtime.abi}; rebuild it for ${runtimePlatformName()} / ${process.versions.modules}`);
   }
-  if (!managed) return { ...runtime, close() {} };
+  if (runtime.contract !== RUNTIME_CONTRACT) {
+    throw new Error(`Facet runtime ${runtime.name}@${runtime.version} was built for runtime contract ${runtime.contract ?? 'none'}; rebuild it for runtime contract ${RUNTIME_CONTRACT}`);
+  }
+  if (!managed) return { ...runtime, npm: undefined, close() {} };
   const leases = join(root, '.leases');
   mkdirSync(leases, { recursive: true });
   const path = join(leases, `${process.pid}-${randomUUID()}`);
@@ -242,6 +272,28 @@ function hasReaders(root: string): boolean {
     if (!match || Number(match[1]) <= 0) return true;
     try { process.kill(Number(match[1]), 0); return true; }
     catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
+  });
+}
+
+/**
+ * Removes the builds of a runtime name that its index no longer lists and that no live process holds a
+ * lease on. Publication only adds builds, so without this every rebuild of a linked checkout stays on disk.
+ */
+export async function pruneSupersededBuilds(cache: string, name: string): Promise<string[]> {
+  const root = nameRoot(canonicalStore(cache), name);
+  if (!existsSync(root)) return [];
+  return withRuntimeLock(root, () => {
+    const current = new Set(readIndex(root).map(build => join(root, build.version, build.id)));
+    const removed: string[] = [];
+    for (const version of readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && versionPattern.test(entry.name))) {
+      for (const build of readdirSync(join(root, version.name), { withFileTypes: true }).filter(entry => entry.isDirectory() && idPattern.test(entry.name))) {
+        const directory = join(root, version.name, build.name);
+        if (current.has(directory) || hasReaders(directory)) continue;
+        rmSync(directory, { recursive: true });
+        removed.push(directory);
+      }
+    }
+    return removed;
   });
 }
 
