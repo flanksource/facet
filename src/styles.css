@@ -441,7 +441,8 @@ strong {
   @apply font-semibold text-slate-900;
 }
 
-code:not(.shiki *) {
+/* Inline code only: inside a pre the pill would box every line of the block. */
+:not(pre) > code:not(.shiki *) {
   @apply bg-gray-100 border border-gray-200 rounded;
 
   font-family: 'Fira Code', Monaco, 'Courier New', monospace;

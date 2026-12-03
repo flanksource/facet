@@ -101,6 +101,8 @@ jobs:
 
       - name: Build CLI binary (Node SEA)
         shell: bash
+        env:
+          FACET_NPM_RELEASE: 'true'
         run: |
           pnpm run build
           pnpm --dir cli run build:cli
@@ -140,8 +142,12 @@ jobs:
           ref: ${{ needs.version-bump.outputs.new_tag }}
           persist-credentials: false
       - name: Build musl runtime
+        env:
+          GIT_TAG: ${{ needs.version-bump.outputs.new_tag }}
         run: |
-          docker build --target builder --tag facet-runtime-build .
+          docker build --target builder --tag facet-runtime-build \
+            --build-arg GIT_COMMIT="$(git rev-parse HEAD)" \
+            --build-arg GIT_TAG="$GIT_TAG" --build-arg GIT_DIRTY=false --build-arg FACET_NPM_RELEASE=true .
           docker create --name facet-runtime-output facet-runtime-build
           docker cp facet-runtime-output:/app/cli/assets/runtimes ./runtime-output
           docker rm facet-runtime-output

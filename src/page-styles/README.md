@@ -4,7 +4,7 @@
 
 - `base`: `['@flanksource/facet/styles.css']`, the precompiled stylesheet (leading font imports outside the `facet` layer). Hosts link it ahead of any compiled output.
 - `extends`: `['@flanksource/clicky-ui']`. Facet's Tailwind preset extends clicky-ui's, so one compiler input replaces both recipes.
-- `entry`: compiler inputs only. It imports the Tailwind v4 theme and utilities (`source(none)`), declares the point type scale `@theme`, `@config`s `@flanksource/facet/tailwind-preset` and loads the typography plugin. It never embeds or imports facet's precompiled CSS.
+- `entry`: compiler inputs only. It imports the Tailwind v4 theme and utilities (`source(none)`), declares the point type scale `@theme`, `@config`s `@flanksource/facet/tailwind-preset`. It does not load the typography plugin: `base` already carries `.prose`, and a page-compiled copy would land in the `utilities` layer and outrank facet's `.prose` overrides. It never embeds or imports facet's precompiled CSS.
 - `runtimeDependencies`: the modules `entry` needs at compile time, including `@flanksource/clicky-ui/tailwind-preset`.
 - `transform(css)`: synchronously scales absolute font sizes and line heights with `--facet-font-scale`, preserving the root rem anchor and already transformed values.
 - `layer` and `name`: placement and identity. Compose recipes in library order under `@layer theme, base, facet, components, utilities;`.

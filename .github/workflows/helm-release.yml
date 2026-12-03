@@ -47,6 +47,8 @@ jobs:
           build-args: |
             VERSION=${{ steps.pkg.outputs.version }}
             GIT_COMMIT=${{ github.sha }}
+            GIT_TAG=${{ github.ref_type == 'tag' && github.ref_name || '' }}
+            GIT_DIRTY=false
 
       # FacetReport.tsx imports @flanksource/facet, so this covers component
       # library resolution end to end against the runtime embedded in the binary.
@@ -140,6 +142,8 @@ jobs:
           build-args: |
             VERSION=${{ steps.pkg.outputs.version }}
             GIT_COMMIT=${{ github.sha }}
+            GIT_TAG=${{ github.ref_type == 'tag' && github.ref_name || '' }}
+            GIT_DIRTY=false
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
 
       - name: Export digest

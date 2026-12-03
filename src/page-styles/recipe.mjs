@@ -44,7 +44,6 @@ export function createPageStyles() {
       'tailwindcss/theme.css',
       'tailwindcss/preflight.css',
       'tailwindcss/utilities.css',
-      '@tailwindcss/typography',
       '@flanksource/clicky-ui/tailwind-preset',
     ],
     entry: [
@@ -52,7 +51,6 @@ export function createPageStyles() {
       '@import "tailwindcss/utilities.css" layer(utilities) source(none);',
       theme,
       '@config "@flanksource/facet/tailwind-preset";',
-      '@plugin "@tailwindcss/typography";',
       '',
     ].join('\n'),
     theme,

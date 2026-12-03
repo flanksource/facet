@@ -3,13 +3,16 @@ import {
   CalloutBox,
   CompactTable,
   Document,
+  Markdown,
   Page,
+  renderMarkdown,
   SpecificationTable,
   StatCard,
   SyntaxHighlighter,
   Theme,
 } from '@flanksource/facet';
 import type { TableSize, TypographyStyle } from '@flanksource/facet';
+import { IoCloudDone, IoPulse, IoShieldCheckmark } from 'react-icons/io5';
 import FlanksourceHeader from './FlanksourceHeader';
 import FlanksourceFooter from './FlanksourceFooter';
 import {
@@ -19,6 +22,8 @@ import {
   CALLOUT_HEADER_SOURCE,
   CALLOUT_SAMPLE,
   CALLOUT_TONES,
+  MARKDOWN_SURFACE,
+  MEASURED_ELEMENTS,
   PROSE_PROBE,
   REPORT,
   SIZE_ROWS,
@@ -439,6 +444,91 @@ function Callouts() {
   );
 }
 
+// ── Page 8 — markdown surfaces (A3) ────────────────────────────────
+
+/**
+ * The same markdown, parsed once, under each wrapper a real render path uses:
+ * no wrapper (a .tsx page), `.prose` (the .mdx page wrapper in gavel edit and
+ * the browser playground), and `<Markdown>` (`.facet-markdown`, markdown
+ * strings inside reports). A column that differs from the others is a styling gap.
+ */
+const toPt = (px: number) => `${Number((px * 0.75).toFixed(2))}pt`;
+
+/**
+ * A column that reports, for each MEASURED_ELEMENTS entry in its own markup,
+ * the computed size, leading and margins, and the gap actually laid out to the
+ * next sibling (after margin collapsing). The readout sits outside the measured
+ * root so its own table cells are never what gets measured. Measuring needs a
+ * browser, so a server-only render (plain `facet pdf`) shows the hint instead.
+ */
+function MeasuredSurface({ title, children }: { title: string; children: React.ReactNode }) {
+  const root = React.useRef<HTMLDivElement>(null);
+  const [rows, setRows] = React.useState<string[][]>();
+  React.useEffect(() => {
+    setRows(MEASURED_ELEMENTS.map(({ label, selector }) => {
+      const element = root.current!.querySelector(selector);
+      if (!element) throw new Error(`Markdown surface "${title}" renders no ${selector}`);
+      const style = getComputedStyle(element);
+      const next = element.nextElementSibling;
+      // Inline elements and table cells have no vertical rhythm of their own.
+      const inline = style.display.startsWith('inline') || style.display === 'table-cell';
+      return [
+        label,
+        toPt(parseFloat(style.fontSize)),
+        style.lineHeight === 'normal' ? 'normal' : toPt(parseFloat(style.lineHeight)),
+        inline ? '—' : toPt(parseFloat(style.marginTop)),
+        inline ? '—' : toPt(parseFloat(style.marginBottom)),
+        inline || !next ? '—' : toPt(next.getBoundingClientRect().top - element.getBoundingClientRect().bottom),
+      ];
+    }));
+  }, [title]);
+  return (
+    <Demo title={title}>
+      {rows ? (
+        <table className="text-xs mb-3">
+          <thead><tr>{['element', 'size', 'leading', 'margin ↑', 'margin ↓', 'gap ↓'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map(([label, ...cells]) => (
+              <tr key={label}>
+                <td className="font-mono">{label}</td>
+                {cells.map((cell, i) => <td key={i}>{cell}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="text-xs text-gray-500 mb-3">
+          Computed sizes appear in a browser render: <code>facet pdf --live</code> or <code>gavel edit</code>.
+        </p>
+      )}
+      <div ref={root} className="border-t border-gray-200 pt-2">{children}</div>
+    </Demo>
+  );
+}
+
+function MarkdownSurfaces() {
+  const html = { __html: renderMarkdown(MARKDOWN_SURFACE) };
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-gray-500">
+        One source, <code>MARKDOWN_SURFACE</code>, parsed by <code>renderMarkdown</code>.
+        The first two columns inject the identical HTML; the third renders it through <code>Markdown</code>.
+      </p>
+      <div className="grid grid-cols-3 gap-6">
+        <MeasuredSurface title="bare — .tsx page">
+          <div dangerouslySetInnerHTML={html} />
+        </MeasuredSurface>
+        <MeasuredSurface title=".prose — .mdx page wrapper">
+          <div className="prose max-w-none" dangerouslySetInnerHTML={html} />
+        </MeasuredSurface>
+        <MeasuredSurface title=".facet-markdown — <Markdown>">
+          <Markdown>{MARKDOWN_SURFACE}</Markdown>
+        </MeasuredSurface>
+      </div>
+    </div>
+  );
+}
+
 export default function TypographyTest() {
   return (
     <Document title="Typography Reference" css="" margins={{left: 5, right: 5, top: 10, bottom: 10}}>
@@ -478,6 +568,15 @@ export default function TypographyTest() {
         margins={{ top: 5, bottom: 5 }}
       >
         <Callouts />
+      </Page>
+
+      <Page
+        pageSize="a3"
+        title="Markdown surfaces"
+        product="bare, .prose, .facet-markdown"
+        margins={{ top: 5, bottom: 5 }}
+      >
+        <MarkdownSurfaces />
       </Page>
     </Document>
   );

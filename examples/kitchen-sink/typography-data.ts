@@ -136,3 +136,72 @@ export const REPORT = {
     'Re-baseline the latency objective against the new p99',
   ],
 };
+
+/**
+ * One markdown source for the markdown-surfaces page, rendered three ways.
+ * It touches every element where the typography plugin's .prose defaults and
+ * facet's own .facet-markdown rules can disagree.
+ */
+export const MARKDOWN_SURFACE = `# h1 Ingress Reliability Review
+
+## h2 Availability and error budget
+
+Run \`facet pdf Report.tsx\` to render, see the [runbook](https://example.com/runbook), and note that **rolling drains** kept *quorum* intact.
+
+A second paragraph straight after the first, so the paragraph-to-paragraph gap can be measured.
+
+### h3 Latency at the edge
+
+- Connection reuse cut handshakes by a third
+- Regional failover held p99 under \`150 ms\`
+  - Nested items keep their own marker
+
+> The error budget absorbed both incidents with room to spare.
+
+#### h4 p99 by region
+
+| Region | p99 | Availability |
+| --- | --- | --- |
+| us-east-1 | 142 ms | 99.96% |
+| eu-west-1 | 168 ms | 99.91% |
+
+\`\`\`yaml
+kind: Canary
+spec:
+  interval: 30s
+\`\`\`
+
+##### h5 Regional detail
+
+A paragraph under the fifth level, so the gap below each heading is visible.
+
+###### h6 Footnote
+
+The smallest heading level, which markdown reports rarely use but still produce.
+
+---
+
+`;
+
+/**
+ * The elements whose computed size, leading and spacing the markdown-surfaces
+ * page reports, per column. `p:has(+ p)` is the first of two consecutive
+ * paragraphs, so its gap is the paragraph-to-paragraph rhythm.
+ * `:not(pre) > code` is inline code only; `pre` is the fenced block.
+ */
+export const MEASURED_ELEMENTS = [
+  { label: 'h1', selector: 'h1' },
+  { label: 'h2', selector: 'h2' },
+  { label: 'h3', selector: 'h3' },
+  { label: 'h4', selector: 'h4' },
+  { label: 'h5', selector: 'h5' },
+  { label: 'h6', selector: 'h6' },
+  { label: 'p → p', selector: 'p:has(+ p)' },
+  { label: 'li', selector: 'li' },
+  { label: 'ul', selector: 'ul' },
+  { label: 'blockquote', selector: 'blockquote' },
+  { label: 'table', selector: 'table' },
+  { label: 'pre', selector: 'pre' },
+  { label: 'inline code', selector: ':not(pre) > code' },
+  { label: 'td', selector: 'td' },
+] as const;

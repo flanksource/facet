@@ -5,6 +5,9 @@ ARG NODE_IMAGE=node:24-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf
 FROM ${NODE_IMAGE} AS builder
 
 ARG GIT_COMMIT=unknown
+ARG GIT_TAG
+ARG GIT_DIRTY
+ARG FACET_NPM_RELEASE
 
 # Install system dependencies
 RUN apk add --no-cache \
@@ -34,6 +37,9 @@ COPY . .
 
 # Build the library and its installed runtime before embedding both in the binary.
 ENV GIT_COMMIT=${GIT_COMMIT}
+ENV GIT_TAG=${GIT_TAG}
+ENV GIT_DIRTY=${GIT_DIRTY}
+ENV FACET_NPM_RELEASE=${FACET_NPM_RELEASE}
 RUN pnpm run build
 RUN pnpm --dir cli run build:cli
 
