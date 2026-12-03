@@ -1,5 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { join, resolve } from 'node:path';
 import { loadConfig } from './config.js';
+import { serverCacheDirectory } from '../runtime/workspace.js';
 
 const limitEnvNames = [
   'FACET_MAX_RENDERS_PER_WORKER',
@@ -52,6 +55,26 @@ describe('loadConfig worker limits', () => {
     expect(config.maxWorkerAgeMs).toBe(4);
     expect(config.maxWorkerRssMb).toBe(0);
     expect(config.workerAcquireTimeoutMs).toBe(5);
+  });
+});
+
+describe('loadConfig cache directory', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('places server caches under the shared FACET_CACHE_DIR root instead of the root itself', () => {
+    const root = resolve('.tmp/server-cache-root');
+    const templatesDir = resolve('.tmp/server-templates');
+    vi.stubEnv('FACET_CACHE_DIR', root);
+    vi.stubEnv('FACET_DEV_ROOT', '');
+    const config = loadConfig({ templatesDir });
+    expect(config.cacheDir).toBeUndefined();
+    expect(serverCacheDirectory(config)).toBe(join(root, 'servers', createHash('sha256').update(templatesDir).digest('hex')));
+  });
+
+  it('uses --cache-dir verbatim', () => {
+    const cacheDir = resolve('.tmp/explicit-server-cache');
+    vi.stubEnv('FACET_DEV_ROOT', '');
+    expect(serverCacheDirectory(loadConfig({ cacheDir }))).toBe(cacheDir);
   });
 });
 

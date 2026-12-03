@@ -19,16 +19,6 @@ Start with `facet doctor` (add `--json` to script it, `--fix` to remediate). It 
 | Blank page where a component should be | Component not exported from the barrel (e.g. `Shield`) | Check `src/components/index.tsx` |
 | `Could not find the sentinel NODE_SEA_FUSE_…` building the binary | `build:binary` needs a statically linked node; Homebrew ships a launcher against `libnode.dylib` | Use an official Node build (nodejs.org/nvm/`actions/setup-node`). Ordinary `pnpm run build` does not need it. |
 
-## Slow or repeatedly reinstalling modules
-
-Facet keeps a shared module store at `~/.facet/cache/modules/<facetVersion>/<platform-arch-nodeABI>`. The path is keyed by **version only**, but the ready-marker identity hashes the embedded `@flanksource/facet` package.json.
-
-So two binaries reporting the same version with different embedded manifests — typically a globally installed `facet` built before a dependency change, versus source-tree runs via `tsx` reading the current repo-root `package.json` — fight over one directory. Every alternation sees "identity changed" and triggers a full 7–35s pnpm reinstall.
-
-**Diagnose:** compare `~/.facet/cache/modules/<ver>/<plat>/package.json` against the manifest you expect (`hack/store-identity-diff.ts` prints the diff).
-
-**Fix:** reinstall the global CLI after changing the repo-root `package.json` (`task install`), or stick to one invocation path for a work session. The durable fix is to include an identity digest in the store path.
-
 ## `ERR_PNPM_ENOENT` during module reconciliation
 
 ```

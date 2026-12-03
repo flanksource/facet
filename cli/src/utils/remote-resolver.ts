@@ -2,14 +2,11 @@ import { createHash } from 'crypto';
 import { existsSync, readdirSync, rmSync, statSync } from 'fs';
 import { mkdir, writeFile, readFile, chmod, mkdtemp } from 'fs/promises';
 import { join, dirname, basename } from 'path';
-import { homedir, tmpdir } from 'os';
+import { tmpdir } from 'os';
 import { $ } from './shell.js';
 import type { RemoteRef, ResolvedTemplate } from '../types.js';
 import { resolvePackageManager } from './package-manager.js';
-
-function getBaseCacheDir(): string {
-  return process.env['FACET_CACHE_DIR'] ?? join(homedir(), '.facet', 'cache');
-}
+import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
 
 interface CacheManifest {
   ref: string;
@@ -167,7 +164,7 @@ export function cacheKey(repoUrl: string, ref: string): string {
 }
 
 export function cacheDir(key: string, baseDir?: string): string {
-  return join(baseDir ?? getBaseCacheDir(), key);
+  return join(baseDir ?? join(sharedRuntimeCacheRoot(), 'remotes'), key);
 }
 
 async function readManifest(dir: string): Promise<CacheManifest | null> {
