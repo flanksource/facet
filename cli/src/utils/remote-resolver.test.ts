@@ -165,10 +165,26 @@ describe('cacheKey', () => {
 });
 
 describe('cacheDir', () => {
+  const key = cacheKey('https://github.com/org/repo.git', 'v1.0');
+
   it('returns path inside the provided base dir', () => {
-    const key = cacheKey('https://github.com/org/repo.git', 'v1.0');
-    const dir = cacheDir(key, '/tmp/custom-cache');
-    expect(dir).toBe(`/tmp/custom-cache/${key}`);
+    expect(cacheDir(key, '/tmp/custom-cache')).toBe(`/tmp/custom-cache/${key}`);
+  });
+
+  it('defaults to remotes/ under the shared FACET_CACHE_DIR root', () => {
+    expect(cacheDir(key)).toBe(join(testCacheDir, 'remotes', key));
+  });
+
+  it('defaults to remotes/ under $XDG_CACHE_HOME/facet when FACET_CACHE_DIR is unset', () => {
+    const previous = process.env['XDG_CACHE_HOME'];
+    delete process.env['FACET_CACHE_DIR'];
+    process.env['XDG_CACHE_HOME'] = testCacheDir;
+    try {
+      expect(cacheDir(key)).toBe(join(testCacheDir, 'facet', 'remotes', key));
+    } finally {
+      if (previous === undefined) delete process.env['XDG_CACHE_HOME'];
+      else process.env['XDG_CACHE_HOME'] = previous;
+    }
   });
 });
 
@@ -183,7 +199,7 @@ describe('resolveRemoteRef cache hit/miss', () => {
   it('returns cached result when manifest and file exist', async () => {
     // Arrange: pre-populate cache
     const key = cacheKey(gitRef.repoUrl, gitRef.ref);
-    const dir = cacheDir(key, testCacheDir);
+    const dir = cacheDir(key);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'Report.tsx'), 'export default () => <div />', 'utf-8');
     await writeFile(join(dir, 'facet-cache.json'), JSON.stringify({
@@ -203,7 +219,7 @@ describe('resolveRemoteRef cache hit/miss', () => {
   it('clears stale cache and re-fetches on --refresh', async () => {
     // Arrange: pre-populate cache with stale data
     const key = cacheKey(gitRef.repoUrl, gitRef.ref);
-    const dir = cacheDir(key, testCacheDir);
+    const dir = cacheDir(key);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'stale-file.txt'), 'stale', 'utf-8');
     await writeFile(join(dir, 'facet-cache.json'), JSON.stringify({
@@ -244,7 +260,7 @@ describe('resolveRemoteRef cache hit/miss', () => {
   it('clears cache and re-fetches when manifest missing', async () => {
     // Arrange: cache dir exists but no manifest (corrupted)
     const key = cacheKey(gitRef.repoUrl, gitRef.ref);
-    const dir = cacheDir(key, testCacheDir);
+    const dir = cacheDir(key);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'Report.tsx'), 'content', 'utf-8');
     // No facet-cache.json written
