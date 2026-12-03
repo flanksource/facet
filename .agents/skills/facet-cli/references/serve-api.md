@@ -23,10 +23,10 @@ Opens a playground at `http://localhost:3010/` — Monaco editor, live preview a
 | `--api-key <key>` | — | Require auth |
 | `--max-upload <bytes>` | `52428800` | Upload cap |
 | `--cache-max-size <bytes>` | `104857600` | Result cache cap |
-| `--cache-dir <dir>` | `./.facet` | Cache location |
+| `--cache-dir <dir>` | `<cache root>/servers/<templates-dir-hash>` | Render cache location |
 | `--s3-endpoint\|--s3-bucket\|--s3-region\|--s3-prefix` | region `us-east-1` | Write results to S3 instead of returning them |
 
-Equivalent env vars: `FACET_PORT`, `FACET_TEMPLATES_DIR`, `FACET_WORKERS`, `FACET_CACHE_DIR`, `FACET_CACHE_MAX_SIZE`, `FACET_RENDER_TIMEOUT`, `FACET_PERSISTENT_SSR`, `FACET_API_KEY`.
+Equivalent env vars: `FACET_PORT`, `FACET_TEMPLATES_DIR`, `FACET_WORKERS`, `FACET_CACHE_MAX_SIZE`, `FACET_RENDER_TIMEOUT`, `FACET_PERSISTENT_SSR`, `FACET_API_KEY`. The cache root is `FACET_CACHE_DIR`, else `$XDG_CACHE_HOME/facet`, else `~/.cache/facet`; it is not a `--cache-dir` equivalent.
 
 ## Endpoints
 

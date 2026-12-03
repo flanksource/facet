@@ -100,7 +100,7 @@ export function loadConfig(flags: ServerCLIFlags): ServerConfig {
     apiKey: flags.apiKey ?? process.env['FACET_API_KEY'],
     maxUploadSize: parseInt(flags.maxUpload ?? process.env['FACET_MAX_UPLOAD'] ?? '52428800', 10),
     cacheMaxSize: parseInt(flags.cacheMaxSize ?? process.env['FACET_CACHE_MAX_SIZE'] ?? '104857600', 10),
-    cacheDir: flags.cacheDir ?? process.env['FACET_CACHE_DIR'],
+    cacheDir: flags.cacheDir,
     verbose: flags.verbose ?? false,
     sandbox: flags.sandbox,
     skipModules: flags.skipModules ?? false,
