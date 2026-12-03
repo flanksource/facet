@@ -1,0 +1,4 @@
+minimumReleaseAgeExclude:
+  - '@rspress/core@2.1.5'
+  - '@rspress/shared@2.1.5'
+  - '@flanksource/clicky-ui@0.3.82'

@@ -1,0 +1,10 @@
+node_modules/
+doc_build/
+.facet/
+
+# The repository ignores *.png, *.pdf and *.html everywhere. The site serves
+# committed renders: the hero pages and PDF (pnpm run render:hero) and the
+# facet diagrams (pnpm run render:diagrams).
+!content/public/renders/*.png
+!content/public/renders/*.pdf
+!content/public/diagrams/*.html
