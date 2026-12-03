@@ -1,0 +1,9 @@
+{
+  "name": "facet-site-diagrams",
+  "private": true,
+  "description": "facet diagram templates for the site. Anchors facet's consumer root here so it resolves its own Tailwind, not the site's. Render with `pnpm run render:diagrams` from site/.",
+  "dependencies": {
+    "@flanksource/clicky-ui": "0.3.82",
+    "@flanksource/icons": "^1.0.66"
+  }
+}
