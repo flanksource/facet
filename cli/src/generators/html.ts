@@ -187,7 +187,7 @@ export async function buildLiveHTML(options: {
     const bundle = await buildDocumentBundle(options);
     return liveHTMLArtifact({ ...options, program: bundle.program, css: `${bundle.css}\n${css}`, runtimeScript: bundledDocumentRuntime() });
   }
-  const local = !options.managed && (selectedRuntime() || process.env.FACET_DEV_ROOT);
+  const local = !options.managed && !!selectedRuntime();
   const origin = options.htmlRuntimeOrigin ?? (local ? `http://localhost:${process.env.FACET_PORT ?? '3010'}` : undefined);
   const source = await readHTMLSource({ ...options, skipModules: options.skipModules || !!selectedRuntime(), dynamicStyles: options.postProcessCss });
   const managed = options.managed ?? cliManagedHTMLVersions();

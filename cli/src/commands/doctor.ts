@@ -2,13 +2,13 @@
  * `facet doctor` — environment preflight.
  *
  * Catches the common classes of failure that send users into minified stack
- * traces: wrong-arch native bindings, missing pnpm, missing Chromium, stale
- * FACET_PACKAGE_PATH, CLI↔declared-facet version drift, and private-registry
+ * traces: wrong-arch native bindings, missing pnpm, missing Chromium,
+ * CLI↔declared-facet version drift, and private-registry
  * auth leakage into .facet/.
  */
 
 import { $ } from '../utils/shell.js';
-import { existsSync, readFileSync, statSync, appendFileSync } from 'fs';
+import { existsSync, readFileSync, appendFileSync } from 'fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'path';
 import chalk from 'chalk';
@@ -57,7 +57,6 @@ const CHECK_REGISTRY: ReadonlyArray<readonly [string, CheckFn]> = [
   ['oxc-node', () => checkOxcNode()],
   ['tailwindcss', () => checkTailwindBin()],
   ['sharp', () => checkSharp()],
-  ['facet-package-path', () => checkFacetPackagePath()],
   ['facet-version', (root) => checkFacetVersionAlignment(root)],
   ['npmrc-leakage', (root) => checkNpmrcLeakage(root)],
 ];
@@ -343,48 +342,6 @@ function checkChromium(): CheckResult {
   };
 }
 
-function checkFacetPackagePath(): CheckResult {
-  const p = process.env.FACET_PACKAGE_PATH;
-  if (!p) {
-    return {
-      id: 'facet-package-path',
-      name: 'FACET_PACKAGE_PATH',
-      status: 'pass',
-      message: 'unset (using registry/rootPackage version)',
-    };
-  }
-  if (!existsSync(p)) {
-    return {
-      id: 'facet-package-path',
-      name: 'FACET_PACKAGE_PATH',
-      status: 'fail',
-      message: `${p} does not exist`,
-      hint: 'Either unset FACET_PACKAGE_PATH or point it at an existing directory or .tgz tarball.',
-    };
-  }
-  const s = statSync(p);
-  if (s.isDirectory()) {
-    if (!existsSync(join(p, 'package.json'))) {
-      return {
-        id: 'facet-package-path',
-        name: 'FACET_PACKAGE_PATH',
-        status: 'fail',
-        message: `${p} is a directory but has no package.json`,
-        hint: 'Point FACET_PACKAGE_PATH at the root of the facet checkout.',
-      };
-    }
-    return { id: 'facet-package-path', name: 'FACET_PACKAGE_PATH', status: 'pass', message: `dir ${p}` };
-  }
-  if (p.endsWith('.tgz') || p.endsWith('.tar.gz')) {
-    return { id: 'facet-package-path', name: 'FACET_PACKAGE_PATH', status: 'pass', message: `tarball ${p}` };
-  }
-  return {
-    id: 'facet-package-path',
-    name: 'FACET_PACKAGE_PATH',
-    status: 'warn',
-    message: `${p} is not a directory or .tgz — pnpm may reject it`,
-  };
-}
 
 function checkFacetVersionAlignment(consumerRoot: string): CheckResult {
   const consumerPkg = join(consumerRoot, 'package.json');
@@ -425,7 +382,7 @@ function checkFacetVersionAlignment(consumerRoot: string): CheckResult {
         name: 'facet version alignment',
         status: 'warn',
         message: `CLI is ${VERSION} but consumer declares "${declared}" — major mismatch`,
-        hint: 'Align the version pin with the CLI you run, or set FACET_PACKAGE_PATH to force source usage.',
+        hint: 'Align the version pin with the CLI you run, or render a local checkout as a linked runtime (facet runtime default <checkout> --link).',
       };
     }
     return {

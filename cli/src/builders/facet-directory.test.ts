@@ -1,16 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm, writeFile, mkdir, readFile } from 'fs/promises';
-import { existsSync, symlinkSync, utimesSync, lstatSync, readdirSync } from 'fs';
+import { existsSync, symlinkSync, lstatSync, readdirSync } from 'fs';
 import { join, resolve } from 'path';
 import { tmpdir } from 'os';
 import { Logger } from '../utils/logger.js';
 import { VERSION } from '../version-generated.js';
 import {
   FacetDirectory,
-  localFacetBuildFingerprint,
-  needsLocalFacetComponentsBuild,
-  needsLocalFacetCssBuild,
-  resolveFacetPackageOverride,
   serializeInjectedData,
   wrapFacetStylesInLayer,
 } from './facet-directory.js';
@@ -18,15 +14,12 @@ import {
 let consumerRoot: string;
 let facetRoot: string;
 let logger: Logger;
-let savedFacetPackagePath: string | undefined;
 
 beforeEach(async () => {
   consumerRoot = await mkdtemp(join(tmpdir(), 'facet-fd-test-'));
   vi.stubEnv('FACET_CACHE_DIR', join(consumerRoot, '.cache'));
   facetRoot = join(consumerRoot, '.facet');
   await mkdir(facetRoot, { recursive: true });
-  savedFacetPackagePath = process.env.FACET_PACKAGE_PATH;
-  delete process.env.FACET_PACKAGE_PATH;
   // Quiet logger — verbose=false suppresses debug, but warn/info still
   // print. Tests assert on return values, not on logger output.
   logger = new Logger(false);
@@ -34,8 +27,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  if (savedFacetPackagePath === undefined) delete process.env.FACET_PACKAGE_PATH;
-  else process.env.FACET_PACKAGE_PATH = savedFacetPackagePath;
   await rm(consumerRoot, { recursive: true, force: true });
 });
 
@@ -59,49 +50,6 @@ describe('wrapFacetStylesInLayer', () => {
 });
 
 
-async function writeLocalFacetPackage(options: { scripts?: Record<string, string> } = {}) {
-  const root = join(consumerRoot, 'local-facet');
-  await mkdir(join(root, 'src/components'), { recursive: true });
-  await mkdir(join(root, 'cli'), { recursive: true });
-  await mkdir(join(root, 'dist/components'), { recursive: true });
-  await mkdir(join(root, 'dist/page-styles'), { recursive: true });
-  await mkdir(join(root, 'dist/runtime'), { recursive: true });
-  await writeFile(join(root, 'package.json'), JSON.stringify({
-    name: '@flanksource/facet',
-    version: '9.9.9-local',
-    dependencies: {
-      react: '^18.2.0',
-      vite: '^9.9.9',
-      tailwindcss: '^4.1.17',
-    },
-    devDependencies: {
-      '@vitejs/plugin-react': '^9.9.9',
-    },
-    scripts: options.scripts ?? {
-      'build:components': 'echo build-components',
-      'build:css': 'echo build-css',
-      'build:runtime': 'echo build-runtime',
-    },
-  }, null, 2));
-  await writeFile(join(root, 'src/styles.css'), '/* local facet styles */\n.local-only { color: red; }\n');
-  await writeFile(join(root, 'src/components/index.tsx'), 'export const Marker = "source";\n');
-  await writeFile(join(root, 'dist/styles.css'), '/* built local css */\n');
-  await writeFile(join(root, 'dist/page-styles/index.mjs'), 'export const pageStyles = {};\n');
-  await writeFile(join(root, 'dist/components/index.js'), 'export const Marker = "built";\n');
-  for (const name of ['importmap.json', 'barrels.json']) {
-    await writeFile(join(root, 'dist/runtime', name), '{}');
-  }
-
-  const oldTime = new Date(Date.now() - 60_000);
-  const newTime = new Date(Date.now() + 60_000);
-  for (const rel of ['package.json', 'src/styles.css', 'src/components/index.tsx']) {
-    utimesSync(join(root, rel), oldTime, oldTime);
-  }
-  for (const rel of ['dist/styles.css', 'dist/components/index.js', 'dist/page-styles/index.mjs']) {
-    utimesSync(join(root, rel), newTime, newTime);
-  }
-  return root;
-}
 
 describe('FacetDirectory.symlinkConsumerFiles', () => {
   it('skips cache/tool entries, prunes stale links, and keeps .facet-fragments', async () => {
@@ -311,9 +259,19 @@ describe('FacetDirectory Tailwind integration', () => {
     expect(live).toContain('@theme reference {');
     expect(live).not.toContain('layer(theme)');
     expect(live).toContain('@import "tailwindcss/utilities.css"');
-    expect(live).toContain('@source "./src/template.tsx";');
+    // A top-level template sources its directory, so classes of modules it imports (a vendored kit) get CSS.
+    expect(live).toContain('@source "./src";');
     const clientEntry = await readFile(join(facetRoot, 'entry.client.tsx'), 'utf-8');
     expect(clientEntry).toContain("import './live-tailwind.css';");
+  });
+
+  it('sources the first directory of a nested template for the live client entry', async () => {
+    await mkdir(join(consumerRoot, 'reports/print'), { recursive: true });
+    await writeFile(join(consumerRoot, 'reports/print/Report.tsx'), 'export default function Report() { return null; }\n');
+    const dir = new FacetDirectory({ consumerRoot, templateFile: 'reports/print/Report.tsx', logger });
+    dir.create();
+    dir.copyStylesCss();
+    expect(await readFile(join(facetRoot, 'live-tailwind.css'), 'utf-8')).toContain('@source "./src/reports";');
   });
 
   it('generates Vite configs that require Tailwind v4 and drops the v3 PostCSS plugin', async () => {
@@ -378,7 +336,6 @@ describe('FacetDirectory.generatePackageJson .npmrc', () => {
       dependencies: { 'custom-module': '2.0.0' },
       packageManager: 'npm@11.0.0',
     }));
-    process.env.FACET_PACKAGE_PATH = join(consumerRoot, 'mutable-facet-checkout');
     const directory = new FacetDirectory({
       consumerRoot,
       templateFile: 'template.tsx',
@@ -408,225 +365,6 @@ describe('FacetDirectory.generatePackageJson .npmrc', () => {
     expect(await readFile(join(facetRoot, 'vite.config.ts'), 'utf-8')).toContain('preserveSymlinks: true');
     expect(await readFile(join(facetRoot, 'vite.client.config.ts'), 'utf-8')).toContain('preserveSymlinks: true');
   });
-});
-
-describe('FACET_PACKAGE_PATH local directory override', () => {
-  it('resolves directory and tarball overrides distinctly', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    expect(resolveFacetPackageOverride(localRoot)).toEqual({ kind: 'directory', path: localRoot });
-
-    const tarball = join(consumerRoot, 'facet.tgz');
-    await writeFile(tarball, 'fake tarball');
-    expect(resolveFacetPackageOverride(tarball)).toEqual({ kind: 'tarball', path: tarball });
-  });
-
-  it('imports compiled default styles from the local checkout', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    process.env.FACET_PACKAGE_PATH = localRoot;
-    await writeFile(join(consumerRoot, 'template.tsx'), 'export default function Template() { return null; }\n');
-    const facetDir = newFacetDir();
-    facetDir.create();
-
-    await facetDir.generatePackageJson();
-    facetDir.copyStylesCss();
-
-    expect(await readFile(join(facetRoot, 'facet.css'), 'utf-8'))
-      .toContain('@layer facet {\n/* built local css */');
-  });
-
-  it('changes the build digest when the facet stylesheet changes', async () => {
-    // The SSR bundle inlines facet.css and is cached under this digest, keyed
-    // on the facet *version*. Editing facet's own CSS — or installing a patched
-    // build at the same version — therefore served a bundle with the old
-    // styles, and the edit looked like it simply did nothing.
-    const localRoot = await writeLocalFacetPackage();
-    process.env.FACET_PACKAGE_PATH = localRoot;
-    await writeFile(join(consumerRoot, 'template.tsx'), 'export default function Template() { return null; }\n');
-    const facetDir = newFacetDir();
-    facetDir.create();
-    await facetDir.generatePackageJson();
-
-    facetDir.copyStylesCss();
-    const before = facetDir.generatedConfigDigest();
-
-    await writeFile(join(localRoot, 'dist/styles.css'), '/* built local css */\np { font-size: 11pt; }\n');
-    facetDir.copyStylesCss();
-
-    expect(facetDir.generatedConfigDigest()).not.toBe(before);
-  });
-
-  it('anchors every local-path consumer dependency at the consumer root in .facet/package.json', async () => {
-    // .facet/package.json sits one level below the consumer, so a relative link:
-    // left as written resolves one directory too high and the import fails.
-    await writeFile(join(consumerRoot, 'package.json'), JSON.stringify({
-      dependencies: { '@acme/kit': 'file:../kit', '@acme/linked': 'link:../../packages/linked', 'left-pad': '^1.3.0' },
-      devDependencies: { '@acme/portal': 'portal:./portal' },
-    }));
-
-    await newFacetDir().generatePackageJson();
-
-    const generated = JSON.parse(await readFile(join(facetRoot, 'package.json'), 'utf-8'));
-    expect({
-      kit: generated.dependencies['@acme/kit'],
-      linked: generated.dependencies['@acme/linked'],
-      portal: generated.dependencies['@acme/portal'],
-      registry: generated.dependencies['left-pad'],
-    }).toEqual({
-      kit: `file:${resolve(consumerRoot, '../kit')}`,
-      linked: `link:${resolve(consumerRoot, '../../packages/linked')}`,
-      portal: `portal:${resolve(consumerRoot, 'portal')}`,
-      registry: '^1.3.0',
-    });
-  });
-
-  it('invalidates template bundles when a linked override changes its built modules', async () => {
-    const library = join(consumerRoot, 'example-kit');
-    await mkdir(join(library, 'dist'), { recursive: true });
-    await writeFile(join(library, 'package.json'), JSON.stringify({ name: 'example-kit', version: '1.0.0' }));
-    await writeFile(join(library, 'dist/index.js'), 'export const value = "first";');
-    await writeFile(join(facetRoot, 'package.json'), JSON.stringify({ dependencies: {}, pnpm: { overrides: { 'example-kit': `link:${library}` } } }));
-    const dir = newFacetDir();
-    const before = dir.generatedConfigDigest();
-    await writeFile(join(library, 'dist/index.js'), 'export const value = "second";');
-    expect(dir.generatedConfigDigest()).not.toBe(before);
-  });
-
-  it('uses local package metadata and writes a build fingerprint into .facet/package.json', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    process.env.FACET_PACKAGE_PATH = localRoot;
-
-    await newFacetDir().generatePackageJson();
-
-    const generated = JSON.parse(await readFile(join(facetRoot, 'package.json'), 'utf-8'));
-    expect(generated.dependencies['@flanksource/facet']).toBe(`file:${localRoot}`);
-    expect(generated.dependencies.vite).toBe('^9.9.9');
-    expect(generated.dependencies['@vitejs/plugin-react']).toBe('^9.9.9');
-    expect(generated.facetLocalOverride).toEqual({
-      path: localRoot,
-      fingerprint: localFacetBuildFingerprint(localRoot),
-    });
-  });
-
-  it('keeps tarball overrides dependency-only', async () => {
-    const tarball = join(consumerRoot, 'facet.tgz');
-    await writeFile(tarball, 'fake tarball');
-    process.env.FACET_PACKAGE_PATH = tarball;
-
-    await newFacetDir().generatePackageJson();
-
-    const generated = JSON.parse(await readFile(join(facetRoot, 'package.json'), 'utf-8'));
-    expect(generated.dependencies['@flanksource/facet']).toBe(`file:${tarball}`);
-    expect(generated.facetLocalOverride).toBeUndefined();
-  });
-
-  it('changes the local build fingerprint when local dist output changes', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    const before = localFacetBuildFingerprint(localRoot);
-
-    await writeFile(join(localRoot, 'dist/components/index.js'), 'export const Marker = "changed";\n');
-    const future = new Date(Date.now() + 120_000);
-    utimesSync(join(localRoot, 'dist/components/index.js'), future, future);
-
-    expect(localFacetBuildFingerprint(localRoot)).not.toBe(before);
-  });
-
-  it('detects stale component and css outputs without invoking pnpm', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    const oldTime = new Date(Date.now() - 120_000);
-    const future = new Date(Date.now() + 120_000);
-
-    utimesSync(join(localRoot, 'dist/components/index.js'), oldTime, oldTime);
-    utimesSync(join(localRoot, 'src/components/index.tsx'), future, future);
-    expect(needsLocalFacetComponentsBuild(localRoot)).toBe(true);
-
-    utimesSync(join(localRoot, 'dist/styles.css'), oldTime, oldTime);
-    utimesSync(join(localRoot, 'src/styles.css'), future, future);
-    expect(needsLocalFacetCssBuild(localRoot)).toBe(true);
-  });
-
-  it('detects css output removal after components clean dist', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    const oldTime = new Date(Date.now() - 120_000);
-    const future = new Date(Date.now() + 120_000);
-
-    utimesSync(join(localRoot, 'src/styles.css'), oldTime, oldTime);
-    utimesSync(join(localRoot, 'dist/styles.css'), future, future);
-    expect(needsLocalFacetCssBuild(localRoot)).toBe(false);
-
-    await rm(join(localRoot, 'dist/styles.css'), { force: true });
-    expect(needsLocalFacetCssBuild(localRoot)).toBe(true);
-  });
-
-  it.each(['type-scale.mjs', 'font-scale.mjs', 'recipe.mjs', 'preset.mjs', 'stylesheet.mjs'])('rebuilds CSS when page-styles/%s changes', async (name) => {
-    const localRoot = await writeLocalFacetPackage();
-    await mkdir(join(localRoot, 'src/page-styles'), { recursive: true });
-    const source = join(localRoot, 'src/page-styles', name);
-    await writeFile(source, 'export const changed = true;\n');
-    utimesSync(source, new Date(Date.now() + 120_000), new Date(Date.now() + 120_000));
-    expect(needsLocalFacetCssBuild(localRoot)).toBe(true);
-  });
-
-  it('rebuilds a missing recipe and fingerprints changes in its built modules', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    const recipe = join(localRoot, 'dist/page-styles/index.mjs');
-    const before = localFacetBuildFingerprint(localRoot);
-    await writeFile(recipe, 'export const pageStyles = { changed: true };\n');
-    expect(localFacetBuildFingerprint(localRoot)).not.toBe(before);
-    await rm(recipe);
-    expect(needsLocalFacetCssBuild(localRoot)).toBe(true);
-  });
-
-  it('waits for a local build lock without blocking the event loop', async () => {
-    const localRoot = await writeLocalFacetPackage();
-    process.env.FACET_PACKAGE_PATH = localRoot;
-    const future = new Date(Date.now() + 120_000);
-    utimesSync(join(localRoot, 'src/components/index.tsx'), future, future);
-    const lockPath = join(localRoot, '.facet-local-build.lock');
-    await writeFile(lockPath, 'other-process\n');
-    let timerRan = false;
-    const timer = setTimeout(() => {
-      timerRan = true;
-      void rm(lockPath, { force: true });
-    }, 25);
-
-    try {
-      await newFacetDir().generatePackageJson();
-    } finally {
-      clearTimeout(timer);
-    }
-
-    expect(timerRan).toBe(true);
-    expect(existsSync(lockPath)).toBe(false);
-  });
-
-  it.each([
-    { missing: 'dist/runtime/importmap.json', stale: undefined, expected: ['runtime'] },
-    { missing: 'dist/runtime/barrels.json', stale: undefined, expected: ['runtime'] },
-    { missing: undefined, stale: 'src/components/index.tsx', expected: ['components', 'css', 'runtime'] },
-    { missing: undefined, stale: 'src/styles.css', expected: ['css', 'runtime'] },
-    { missing: undefined, stale: undefined, expected: [] },
-  ])('prepares linked runtimes without dev mode: %j', async ({ missing, stale, expected }) => {
-    const script = resolve(import.meta.dirname, '../../test/fixtures/local-facet-build.cjs');
-    const localRoot = await writeLocalFacetPackage({ scripts: Object.fromEntries(
-      ['components', 'css', 'runtime'].map(name => [`build:${name}`, `node "${script}" ${name}`]),
-    ) });
-    vi.stubEnv('FACET_DEV_ROOT', '');
-    process.env.FACET_PACKAGE_PATH = localRoot;
-    if (missing) await rm(join(localRoot, missing));
-    if (stale) {
-      const future = new Date(Date.now() + 120_000);
-      utimesSync(join(localRoot, stale), future, future);
-    }
-
-    await newFacetDir().generatePackageJson();
-
-    const stepsPath = join(localRoot, 'build-steps.json');
-    expect(existsSync(stepsPath) ? JSON.parse(await readFile(stepsPath, 'utf8')) : []).toEqual(expected);
-    for (const name of ['importmap.json', 'barrels.json']) {
-      expect(existsSync(join(localRoot, 'dist/runtime', name))).toBe(true);
-    }
-  });
-
 });
 
 describe('serializeInjectedData', () => {

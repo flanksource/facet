@@ -13,9 +13,9 @@
  * - dist/ - Vite build output
  */
 
-import { mkdirSync, existsSync, symlinkSync, writeFileSync, readdirSync, statSync, rmSync, readlinkSync, readFileSync, lstatSync, unlinkSync, chmodSync, openSync, closeSync, copyFileSync } from 'fs';
+import { mkdirSync, existsSync, symlinkSync, writeFileSync, readdirSync, statSync, rmSync, readlinkSync, readFileSync, lstatSync, chmodSync, copyFileSync } from 'fs';
 import { createHash } from 'crypto';
-import { join, relative, dirname, resolve, extname, sep } from 'path';
+import { join, relative, dirname, resolve, sep } from 'path';
 import { homedir } from 'os';
 import type { Logger } from '../utils/logger.js';
 import {
@@ -33,7 +33,6 @@ import { assetPath } from '../utils/assets.js';
 import { createDefaultModulePackageJson, defaultModuleNpmrc, REQUIRED_DEPENDENCIES } from '../runtime/manifest.js';
 import { VERSION } from '../version-generated.js';
 import { dependencyManifest } from '../runtime/dependencies.js';
-import { LowPriorityProcessError, runLowPriority } from '../utils/subprocess-priority.js';
 import { pageStyles, wrapFacetStylesInLayer } from '../../../dist/page-styles/index.mjs';
 export { wrapFacetStylesInLayer } from '../../../dist/page-styles/index.mjs';
 import { resolveConsumerDependencies, readWorkspaceOverrides, resolveOverrideValues } from './consumer-dependencies.js';
@@ -106,124 +105,6 @@ if (Number(tailwindVersion.split('.')[0]) !== 4) {
 const RUNTIME_PLUGIN_AT_MODULE_SCOPE = (target: 'node' | 'browser') =>
   `const facetRuntime = await facetRuntimePlugin(__dirname, '${target}');`;
 
-export interface FacetPackageOverride {
-  kind: 'directory' | 'tarball';
-  path: string;
-}
-
-// Upper bound on a local FACET_PACKAGE_PATH rebuild (`pnpm run <script>`); a
-// stuck script must not hang the CLI's install/build path indefinitely.
-const LOCAL_BUILD_TIMEOUT_MS = 5 * 60 * 1000;
-
-const SOURCE_DIR_SKIP = new Set(['node_modules', 'dist', '.git', '.facet', 'storybook-static']);
-const COMPONENT_SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.json']);
-const CSS_BUILD_INPUTS = [
-  'src/styles.css',
-  'src/page-styles/type-scale.mjs',
-  'src/page-styles/font-scale.mjs',
-  'src/page-styles/recipe.mjs',
-  'src/page-styles/preset.mjs',
-  'src/page-styles/stylesheet.mjs',
-  'postcss/build-styles.mjs',
-  'postcss.config.js',
-  'postcss.config.cjs',
-  'postcss.config.mjs',
-  'package.json',
-];
-
-function isComponentBuildSource(path: string): boolean {
-  if (!COMPONENT_SOURCE_EXTENSIONS.has(extname(path))) return false;
-  return !/\.(test|spec|stories)\.[tj]sx?$/.test(path);
-}
-
-export function resolveFacetPackageOverride(raw = process.env['FACET_PACKAGE_PATH']): FacetPackageOverride | undefined {
-  const trimmed = raw?.trim();
-  if (!trimmed) return undefined;
-  const abs = resolve(trimmed);
-  if (existsSync(abs)) {
-    try {
-      if (statSync(abs).isDirectory()) return { kind: 'directory', path: abs };
-    } catch {
-      // Let pnpm surface a clearer file/tarball error later.
-    }
-  }
-  return { kind: 'tarball', path: abs };
-}
-
-function newestMatchingMtime(dir: string, predicate: (path: string) => boolean): number {
-  if (!existsSync(dir)) return 0;
-  let newest = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (SOURCE_DIR_SKIP.has(entry.name)) continue;
-    const fullPath = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      newest = Math.max(newest, newestMatchingMtime(fullPath, predicate));
-      continue;
-    }
-    if (!entry.isFile() || !predicate(fullPath)) continue;
-    newest = Math.max(newest, statSync(fullPath).mtimeMs);
-  }
-  return newest;
-}
-
-function newestExistingMtime(paths: string[]): number {
-  let newest = 0;
-  for (const path of paths) {
-    if (!existsSync(path)) continue;
-    newest = Math.max(newest, statSync(path).mtimeMs);
-  }
-  return newest;
-}
-
-export function needsLocalFacetComponentsBuild(packageRoot: string): boolean {
-  const output = join(packageRoot, 'dist/components/index.js');
-  const sourceMtime = Math.max(...['components', 'utils', 'types', 'remark'].map(dir => newestMatchingMtime(join(packageRoot, 'src', dir), isComponentBuildSource)));
-  if (sourceMtime === 0) return false;
-  if (!existsSync(output)) return true;
-  return sourceMtime > statSync(output).mtimeMs;
-}
-
-export function needsLocalFacetCssBuild(packageRoot: string): boolean {
-  const output = join(packageRoot, 'dist/styles.css');
-  const sourceMtime = newestExistingMtime(CSS_BUILD_INPUTS.map(path => join(packageRoot, path)));
-  if (sourceMtime === 0) return false;
-  if (!existsSync(output)) return true;
-  if (!existsSync(join(packageRoot, 'dist/page-styles/index.mjs'))) return true;
-  return sourceMtime > statSync(output).mtimeMs;
-}
-
-function addFileFingerprint(hash: ReturnType<typeof createHash>, root: string, relPath: string): void {
-  const path = join(root, relPath);
-  if (!existsSync(path)) {
-    hash.update(`${relPath}:missing\n`);
-    return;
-  }
-  const stat = statSync(path);
-  if (!stat.isFile()) {
-    hash.update(`${relPath}:not-file\n`);
-    return;
-  }
-  hash.update(`${relPath}:${stat.size}:${Math.floor(stat.mtimeMs)}\n`);
-}
-
-function addTreeFingerprint(hash: ReturnType<typeof createHash>, root: string, relDir: string): void {
-  const dir = join(root, relDir);
-  if (!existsSync(dir)) {
-    hash.update(`${relDir}:missing\n`);
-    return;
-  }
-  const entries = readdirSync(dir, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name));
-  for (const entry of entries) {
-    const relPath = join(relDir, entry.name);
-    if (entry.isDirectory()) {
-      addTreeFingerprint(hash, root, relPath);
-    } else if (entry.isFile()) {
-      addFileFingerprint(hash, root, relPath);
-    }
-  }
-}
-
 function addFileContentFingerprint(hash: ReturnType<typeof createHash>, root: string, relPath: string): void {
   const path = join(root, relPath);
   if (!existsSync(path)) {
@@ -265,16 +146,6 @@ function facetBuildContentFingerprint(packageRoot: string): string {
   addTreeContentFingerprint(hash, packageRoot, 'dist/components');
   addTreeContentFingerprint(hash, packageRoot, 'dist/page-styles');
   return hash.digest('hex');
-}
-
-export function localFacetBuildFingerprint(packageRoot: string): string {
-  const hash = createHash('sha256');
-  hash.update(`root:${packageRoot}\n`);
-  addFileFingerprint(hash, packageRoot, 'package.json');
-  addFileFingerprint(hash, packageRoot, 'dist/styles.css');
-  addTreeFingerprint(hash, packageRoot, 'dist/components');
-  addTreeFingerprint(hash, packageRoot, 'dist/page-styles');
-  return hash.digest('hex').slice(0, 20);
 }
 
 /**
@@ -764,11 +635,6 @@ export default defineConfig(async () => {
       return;
     }
 
-    const facetOverride = this.skipModules ? undefined : resolveFacetPackageOverride();
-    if (facetOverride?.kind === 'directory') {
-      await this.ensureLocalFacetPackageBuilt(facetOverride.path);
-    }
-
     let dependencies: Record<string, string> = {};
     // Forward consumer's override/resolution fields so local-development
     // workflows (e.g. `pnpm.overrides: { '@flanksource/facet': 'link:../facet' }`)
@@ -816,12 +682,8 @@ export default defineConfig(async () => {
       throw new Error(`Failed to load consumer dependencies from ${join(this.consumerRoot, 'package.json')}: ${error}`, { cause: error });
     }
 
-    // Read package metadata from the local override when FACET_PACKAGE_PATH is a
-    // directory; otherwise use the package metadata embedded into the CLI build.
-    const rootPackageText = facetOverride?.kind === 'directory'
-      ? this.readLocalFacetFile(facetOverride.path, 'package.json', true)
-      : readFileSync(rootPackageJson, 'utf-8');
-    const rootPackage = JSON.parse(rootPackageText);
+    // The package metadata embedded into the CLI build.
+    const rootPackage = JSON.parse(readFileSync(rootPackageJson, 'utf-8'));
     const allDeps = { ...rootPackage.dependencies, ...rootPackage.devDependencies };
 
     // Extract only the dependencies we need for building
@@ -834,13 +696,7 @@ export default defineConfig(async () => {
     }
 
     // Add @flanksource/facet itself so Vite can resolve @facet alias.
-    // FACET_PACKAGE_PATH allows a local tarball/directory to be used instead of
-    // fetching from the registry (used in Docker images where the version may not
-    // yet be published, and for local facet development against a consumer repo).
-    // When set, it always overrides any declared facet dependency.
-    if (facetOverride) {
-      dependencies['@flanksource/facet'] = `file:${facetOverride.path}`;
-    } else if (!dependencies['@flanksource/facet']) {
+    if (!dependencies['@flanksource/facet']) {
       dependencies['@flanksource/facet'] = rootPackage.version;
     }
 
@@ -892,12 +748,6 @@ export default defineConfig(async () => {
       type: 'module',
       dependencies,
     };
-    if (facetOverride?.kind === 'directory') {
-      packageJson.facetLocalOverride = {
-        path: facetOverride.path,
-        fingerprint: localFacetBuildFingerprint(facetOverride.path),
-      };
-    }
     if (pnpmField) packageJson.pnpm = pnpmField;
     if (resolutionsField) packageJson.resolutions = resolutionsField;
     if (overridesField) packageJson.overrides = overridesField;
@@ -1004,124 +854,6 @@ export default defineConfig(async () => {
     return merged;
   }
 
-  private readLocalFacetFile(packageRoot: string, relPath: string, required: boolean): string {
-    const path = join(packageRoot, relPath);
-    try {
-      return readFileSync(path, 'utf-8');
-    } catch (error) {
-      if (!required) throw error;
-      throw new Error(
-        `FACET_PACKAGE_PATH points to ${packageRoot}, but ${relPath} could not be read: ` +
-        `${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
-
-  private async ensureLocalFacetPackageBuilt(packageRoot: string): Promise<void> {
-    const isCurrent = (): boolean =>
-      !needsLocalFacetComponentsBuild(packageRoot) && !needsLocalFacetCssBuild(packageRoot) &&
-      ['importmap.json', 'barrels.json'].every(name => existsSync(join(packageRoot, 'dist/runtime', name)));
-    if (isCurrent()) {
-      this.logger.debug(`FACET_PACKAGE_PATH build outputs are current: ${packageRoot}`);
-      return;
-    }
-
-    await this.withLocalFacetBuildLock(packageRoot, async () => {
-      // Another process may have completed the build while this process waited.
-      if (isCurrent()) return;
-      const shouldBuildCss = needsLocalFacetCssBuild(packageRoot);
-      const rebuildComponents = needsLocalFacetComponentsBuild(packageRoot);
-      if (rebuildComponents) {
-        await this.runLocalFacetBuildScript(packageRoot, 'build:components');
-      }
-      // vite.lib.config.ts empties dist/ before building components. If CSS was
-      // current before that run, it may now be missing, so re-check afterward.
-      if (shouldBuildCss || needsLocalFacetCssBuild(packageRoot)) {
-        await this.runLocalFacetBuildScript(packageRoot, 'build:css');
-      }
-      await this.runLocalFacetBuildScript(packageRoot, 'build:runtime');
-    });
-  }
-
-  private async withLocalFacetBuildLock(
-    packageRoot: string,
-    action: () => void | Promise<void>,
-  ): Promise<void> {
-    const lockPath = join(packageRoot, '.facet-local-build.lock');
-    const deadline = Date.now() + LOCAL_BUILD_TIMEOUT_MS;
-    let fd: number | undefined;
-    while (fd === undefined) {
-      let acquiredFd: number;
-      try {
-        acquiredFd = openSync(lockPath, 'wx');
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code !== 'EEXIST') throw error;
-        try {
-          if (Date.now() - statSync(lockPath).mtimeMs > LOCAL_BUILD_TIMEOUT_MS * 2) {
-            unlinkSync(lockPath);
-            continue;
-          }
-        } catch {
-          if (Date.now() >= deadline) {
-            throw new Error(`Timed out waiting for local Facet build lock: ${lockPath}`);
-          }
-          await new Promise<void>((resolveWait) => setTimeout(resolveWait, 100));
-          continue;
-        }
-        if (Date.now() >= deadline) {
-          throw new Error(`Timed out waiting for local Facet build lock: ${lockPath}`);
-        }
-        await new Promise<void>((resolveWait) => setTimeout(resolveWait, 100));
-        continue;
-      }
-
-      try {
-        writeFileSync(acquiredFd, `${process.pid}\n`);
-        fd = acquiredFd;
-      } catch (error) {
-        try { closeSync(acquiredFd); } catch { /* preserve the write error */ }
-        try { unlinkSync(lockPath); } catch { /* preserve the write error */ }
-        throw error;
-      }
-    }
-    try {
-      await action();
-    } finally {
-      closeSync(fd);
-      try { unlinkSync(lockPath); } catch { /* already cleaned up */ }
-    }
-  }
-
-
-  private async runLocalFacetBuildScript(packageRoot: string, script: string): Promise<void> {
-    this.logger.info(`FACET_PACKAGE_PATH local override is stale; running pnpm run ${script}`);
-    try {
-      const result = await runLowPriority({
-        command: 'pnpm',
-        args: ['run', script],
-        options: { cwd: packageRoot },
-        timeoutMs: LOCAL_BUILD_TIMEOUT_MS,
-        maxBufferBytes: 50 * 1024 * 1024,
-      });
-      if (result.stdout.length > 0) this.logger.debug(result.stdout.toString());
-      if (result.stderr.length > 0) this.logger.debug(result.stderr.toString());
-    } catch (error) {
-      if (!(error instanceof LowPriorityProcessError)) throw error;
-      const stdout = error.stdout.toString();
-      const stderr = error.stderr.toString();
-      if (stdout) this.logger.debug(stdout);
-      if (stderr) this.logger.debug(stderr);
-      if (error.cause !== undefined && error.exitCode === null && !error.timedOut) throw error.cause;
-      const reason = error.timedOut
-        ? `timed out after ${LOCAL_BUILD_TIMEOUT_MS / 1000}s`
-        : `failed with exit code ${error.exitCode ?? 'unknown'}`;
-      throw new Error(`pnpm run ${script} ${reason} in ${packageRoot}:\n${stdout}${stderr}`);
-    }
-  }
-
-
-
   /**
    * Generate default postcss.config.js if consumer doesn't have one
    */
@@ -1161,12 +893,7 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
       writeFileSync(join(this.facetRoot, 'facet-font-scale.mjs'), `export { facetFontScale as default } from ${modulePath('page-styles')};\n`);
     }
     const installedStyles = join(this.facetRoot, 'node_modules/@flanksource/facet/dist/styles.css');
-    const facetOverride = this.skipModules ? undefined : resolveFacetPackageOverride();
-    const stylesPath = existsSync(installedStyles)
-      ? installedStyles
-      : facetOverride?.kind === 'directory'
-        ? join(facetOverride.path, 'dist/styles.css')
-        : assetPath('styles.css');
+    const stylesPath = existsSync(installedStyles) ? installedStyles : assetPath('styles.css');
     writeFileSync(
       join(this.facetRoot, 'facet.css'),
       cascadeOrder(['components', 'facet', ...(this.theme && this.theme !== 'facet' ? [this.theme] : [])]) + '\n' + wrapFacetStylesInLayer(readFileSync(stylesPath, 'utf-8')),
@@ -1211,7 +938,9 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
       stylesheet
         .replace('@import "tailwindcss/theme.css" layer(theme);', '@import "tailwindcss/theme.css" theme(reference);')
         .replace('@theme {', '@theme reference {'),
-      `@source "./src/${staticSource}";`,
+      // The live build has no rendered DOM to scan, so source the template's directory: classes used only in
+      // modules it imports (a vendored kit beside it) need CSS too. A nested template's first segment already is one.
+      `@source "./src${normalizedTemplateFile.includes('/') ? `/${staticSource}` : ''}";`,
       '',
     ].join('\n');
     if (!liveTailwind.includes('theme(reference)') || !liveTailwind.includes('@theme reference')) throw new Error('Facet page styles entry changed; update the live Tailwind entry');

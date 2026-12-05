@@ -15,10 +15,8 @@ import { PDFDocument } from 'pdf-lib';
 import { createServer, type ServerHandle } from '../src/server/preview.js';
 
 const EXAMPLES_DIR = join(import.meta.dirname, '../examples');
-const REPO_ROOT = join(import.meta.dirname, '../..');
 
 // Point to the local repo so npm install doesn't need a published package
-process.env['FACET_PACKAGE_PATH'] = REPO_ROOT;
 
 function hasMagick(): boolean {
   try { execSync('magick -version', { stdio: 'pipe' }); return true; } catch {}

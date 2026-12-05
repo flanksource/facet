@@ -47,7 +47,7 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     writeFileSync(join(project, 'Live.tsx'), 'import { Age } from "@flanksource/facet/Age"; export default () => <p>Runtime exports example <Age from="2026-01-01" to="2026-01-02" /></p>;');
     writeFileSync(join(project, 'Missing.tsx'), 'import React from "react"; import { example } from "missing-runtime-example"; export default () => <div>{example}</div>;');
     writeFileSync(join(project, 'package.json'), '{"dependencies":{"missing-runtime-example":"*"}}');
-    const env = { ...process.env, FACET_DEV_ROOT: '', FACET_PACKAGE_PATH: join(project, 'absent'), FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
+    const env = { ...process.env, FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
     const cli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env });
     const installed = (await cli(['runtime', 'install', runtime.root])).stdout.trim();
     rmSync(runtime.root, { recursive: true });
@@ -66,7 +66,7 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     expect(readFileSync(join(root, 'named-live.js'), 'utf8')).toContain('linked source marker');
     expect(['environments', 'compiled', 'runtimes'].filter(dir => existsSync(join(cache, dir)))).toEqual([]);
     writeFileSync(join(project, 'package.json'), '{"dependencies":{"@flanksource/icons":"0.0.0"}}');
-    const installedCli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env: { ...env, FACET_PACKAGE_PATH: '' } });
+    const installedCli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env });
     for (const name of ['facet', 'clicky-ui'] as const) {
       const { stdout } = await installedCli(['runtime', 'install', ...(name === 'facet' ? [] : [name])]);
       expect(existsSync(join(stdout.trim(), 'facet-runtime.json'))).toBe(true);

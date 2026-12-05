@@ -6,7 +6,6 @@ import { Logger } from '../utils/logger.js';
 
 let root: string;
 let consumerRoot: string;
-let savedOverride: string | undefined;
 
 beforeEach(async () => {
   await mkdir('.tmp', { recursive: true });
@@ -14,13 +13,9 @@ beforeEach(async () => {
   consumerRoot = join(root, 'apps/demo');
   await mkdir(join(consumerRoot, '.facet'), { recursive: true });
   await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'workspace', private: true }));
-  savedOverride = process.env.FACET_PACKAGE_PATH;
-  delete process.env.FACET_PACKAGE_PATH;
 });
 
 afterEach(async () => {
-  if (savedOverride === undefined) delete process.env.FACET_PACKAGE_PATH;
-  else process.env.FACET_PACKAGE_PATH = savedOverride;
   await rm(root, { recursive: true, force: true });
 });
 

@@ -20,7 +20,6 @@ import { resolveEmbed } from './utils/embed.js';
 import { registerInspectCommand } from './commands/inspect.js';
 import { dispatchLoader } from './loaders/dispatch.js';
 import { expandRenderSizes, renderSizes } from './utils/render-sizes.js';
-import { activateDevRuntime } from './runtime/dev.js';
 import { selectRuntime } from './runtime/named.js';
 import { registerRuntimeCommands } from './commands/runtime.js';
 
@@ -168,22 +167,15 @@ program
   .name('facet')
   .description('Build HTML, PDF, PNG, editable DOCX and widescreen PPTX output from React templates')
   .version(versionStr)
-  .option('--dev', 'Use local Facet, Clicky UI and page-runtime builds without publishing')
-  .option('--skip-modules', 'Ignore package.json dependencies; use default packages (local libraries with --dev)')
+  .option('--skip-modules', 'Ignore package.json dependencies; use the runtime\'s packages only')
   .option('--facet-url <url>', 'Submit template renders to a Facet server (or FACET_URL)')
   .hook('preAction', async (_command, actionCommand) => {
     const runtimeAction = actionCommand.parent?.name() === 'runtime' ? actionCommand.name() : undefined;
     if (runtimeAction && ['list', 'install', 'default', 'publish', 'resolve'].includes(runtimeAction)) return;
     const flags = actionCommand.optsWithGlobals();
     if (flags.runtime !== undefined) {
-      if (flags.dev || process.env.FACET_DEV_ROOT) throw new Error('--runtime cannot be combined with Facet --dev');
       if (resolveFacetURL(flags.facetUrl)) throw new Error('--runtime requires local rendering; unset FACET_URL and omit --facet-url');
       await selectRuntime(flags.runtime);
-    }
-    if (flags.dev) {
-      if (resolveFacetURL(flags.facetUrl)) throw new Error('--dev requires local rendering; unset FACET_URL and omit --facet-url');
-      activateDevRuntime(process.cwd());
-      console.error(`Using local rendering runtime: ${process.env.FACET_DEV_ROOT}`);
     }
     if (runtimeAction === 'build' || (actionCommand.opts().json && ['lint', 'inspect', 'doctor'].includes(actionCommand.name()))) return;
     console.log(chalk.gray(`facet ${versionStr}`));

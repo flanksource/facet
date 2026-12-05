@@ -10,7 +10,6 @@ import { officeText } from './office-xml.js';
 
 const root = resolve(import.meta.dirname, '../..');
 const examples = join(root, 'examples/office');
-const originalPackagePath = process.env['FACET_PACKAGE_PATH'];
 const originalPriority = process.env['FACET_LOW_PRIORITY'];
 
 async function assertArtifact(bytes: Buffer, format: 'docx' | 'pptx', marker: string): Promise<void> {
@@ -26,7 +25,6 @@ describe('Office CLI/library and render API', { timeout: 180000 }, () => {
   let project: string;
   let server: ServerHandle;
   beforeAll(async () => {
-    process.env['FACET_PACKAGE_PATH'] = root;
     process.env['FACET_LOW_PRIORITY'] = '0';
     await mkdir(join(root, '.tmp'), { recursive: true });
     scratch = await mkdtemp(join(root, '.tmp/office-test-'));
@@ -41,8 +39,6 @@ describe('Office CLI/library and render API', { timeout: 180000 }, () => {
   afterAll(async () => {
     await server?.stop();
     if (scratch) await rm(scratch, { recursive: true, force: true });
-    if (originalPackagePath === undefined) delete process.env['FACET_PACKAGE_PATH'];
-    else process.env['FACET_PACKAGE_PATH'] = originalPackagePath;
     if (originalPriority === undefined) delete process.env['FACET_LOW_PRIORITY'];
     else process.env['FACET_LOW_PRIORITY'] = originalPriority;
   });

@@ -10,7 +10,6 @@ import { createServer, type ServerHandle } from '../src/server/preview.js';
 
 const execFileAsync = promisify(execFile);
 const cliRoot = resolve(import.meta.dirname, '..');
-const repositoryRoot = resolve(cliRoot, '..');
 const scratchRoot = resolve(cliRoot, '.tmp');
 
 describe('remote CLI rendering', () => {
@@ -21,7 +20,6 @@ describe('remote CLI rendering', () => {
   let outputDirectory: string;
 
   beforeAll(async () => {
-    process.env['FACET_PACKAGE_PATH'] = repositoryRoot;
     process.env['FACET_LOW_PRIORITY'] = '0';
     await mkdir(scratchRoot, { recursive: true });
     workspace = await mkdtemp(join(scratchRoot, 'remote-rendering-'));

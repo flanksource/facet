@@ -39,7 +39,6 @@ describe('multi-size rendering', () => {
   };
 
   beforeAll(async () => {
-    process.env['FACET_PACKAGE_PATH'] ??= root;
     await mkdir(join(root, '.tmp'), { recursive: true });
     workspace = await mkdtemp(join(root, '.tmp/multi-size-'));
     project = join(workspace, 'project');

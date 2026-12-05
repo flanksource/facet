@@ -6,7 +6,7 @@ import { load } from 'js-yaml';
 export function dependencyManifest(input: Record<string, unknown>): Record<string, unknown> {
   const declared = input.dependencies;
   if (!declared || typeof declared !== 'object' || Array.isArray(declared) || Object.values(declared).some(spec => typeof spec !== 'string' || !spec)) throw new Error('Runtime dependencies must map package names to nonempty version strings');
-  const manifest = Object.fromEntries(['dependencies', 'packageManager', 'pnpm', 'overrides', 'resolutions', 'facetLocalOverride'].filter(key => input[key] !== undefined).map(key => [key, input[key]]));
+  const manifest = Object.fromEntries(['dependencies', 'packageManager', 'pnpm', 'overrides', 'resolutions'].filter(key => input[key] !== undefined).map(key => [key, input[key]]));
   const local: Record<string, unknown> = {};
   const dependencies = { ...manifest.dependencies as Record<string, string> };
   for (const [name, spec] of Object.entries(dependencies)) {
@@ -18,8 +18,6 @@ export function dependencyManifest(input: Record<string, unknown>): Record<strin
       local[path] = localManifest(path);
     } else local[path] = createHash('sha256').update(readFileSync(path)).digest('hex');
   }
-  const override = manifest.facetLocalOverride as { path?: string } | undefined;
-  if (override?.path) manifest.facetLocalOverride = { path: override.path };
   const collectOverride = (value: unknown): void => {
     if (typeof value === 'string') {
       const protocol = ['file:', 'link:', 'portal:'].find(prefix => value.startsWith(prefix));

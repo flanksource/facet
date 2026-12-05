@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { materializeRuntime, payloadSatisfies, type RuntimePayload } from './payload.js';
+import { materializeRuntime, type RuntimePayload } from './payload.js';
 import { runtimePlatform } from './platform.js';
 
 const roots: string[] = [];
@@ -38,14 +38,5 @@ describe('installed runtime payloads', () => {
     const options = fixture();
     await expect(materializeRuntime({ ...options, facetVersion: '2.0.0' })).rejects.toThrow('does not match');
     await expect(materializeRuntime({ ...options, payload: { ...options.payload, target: { platform: 'other', arch: 'other' } } })).rejects.toThrow('this machine needs');
-  });
-  it('matches compatible dependencies while respecting explicit overrides', () => {
-    const { payload } = fixture();
-    expect([
-      payloadSatisfies(payload, { dependencies: { react: '^18' } }),
-      payloadSatisfies(payload, { dependencies: { react: '^19' } }),
-      payloadSatisfies(payload, { dependencies: { react: 'link:../react' } }),
-      payloadSatisfies(payload, { dependencies: { react: '^18' }, overrides: { react: '18.3.1' } }),
-    ]).toEqual([true, false, false, false]);
   });
 });

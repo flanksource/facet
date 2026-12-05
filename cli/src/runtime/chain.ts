@@ -128,9 +128,8 @@ export async function resolveRuntimeChain(options: { cache?: string; bundled?: s
   return { id, links, roots, tools: bundled, notices, label };
 }
 
-/** Identifies the runtimes a render uses: `--dev` checkouts, the `--runtime` selection, or the resolved chain. */
+/** Identifies the runtimes a render uses: the `--runtime` selection, or the resolved chain. */
 export async function activeRuntimeIdentity(): Promise<string> {
-  if (process.env.FACET_DEV_ROOT) return `dev:${process.env.FACET_DEV_ROOT}`;
   const selected = selectedRuntime();
   return selected ? selected.root : (await resolveRuntimeChain()).id;
 }

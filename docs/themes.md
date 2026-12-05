@@ -22,7 +22,7 @@ The editor starts from the computed styles of the document in the selected runti
 Point `--themes-dir` at the directory containing your theme package folders. This starts a loopback-only Facet server with access to those packages. Use `--theme` to select the default render theme.
 
 ```sh
-facet --dev serve --themes-dir ../gtm/shared/themes --theme old-mutual
+facet serve --themes-dir ../gtm/shared/themes --theme old-mutual
 ```
 
 Open **Theme editor** and choose a package. **Settings** saves document defaults and declared palette colors. **Source** opens package files, including CSS, layouts, headers, footers, and inline SVG components, in Monaco. **Assets** previews and uploads or replaces image files. Reference an uploaded image from the package's layout or CSS so the build includes it.
@@ -57,4 +57,4 @@ Use `data.theme` for optional theme metadata, or override it with `<Document the
 
 A theme package exports a named `theme` implementing `FacetTheme`, a `page-styles` recipe, `styles.css`, and precompiled `runtime/*` assets. Its package.json declares `facet.themes`, for example `{"old-mutual":"./theme"}`. The theme imports `facetTheme` from Facet and sets `extends: facetTheme`; its recipe extends `@flanksource/facet`. React and Facet are peer dependencies. Aliases must be unique; unknown aliases and cyclic inheritance fail.
 
-For local development, build Facet and the theme, link the theme into the consuming project, then run `facet --dev serve`. Browser loading creates a local immutable package snapshot; it does not publish to npm. Rebuild the theme and restart the server after changing packaged assets. Keep registry publication in the owning package's release workflow.
+For local development, build Facet and the theme, link the theme into the consuming project, then run `facet serve` (with a linked runtime of the Facet checkout as the cache default, or `--runtime facet-link@<version>`). Browser loading creates a local immutable package snapshot; it does not publish to npm. Rebuild the theme and restart the server after changing packaged assets. Keep registry publication in the owning package's release workflow.

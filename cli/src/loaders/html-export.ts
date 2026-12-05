@@ -2,11 +2,20 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import type { build as buildVite } from 'vite';
 
 export async function runHtmlExportLoader(): Promise<void> {
   const root = process.cwd();
   const require = createRequire(join(root, 'package.json'));
+  // Packages of a layered (linked) runtime import their dependencies (postcss, Clicky UI's tailwind preset) through
+  // the published graph, not node_modules; the Vite config loads them, so resolve through the graph as the SSR and dev loaders do.
+  const { graph } = JSON.parse(readFileSync(join(root, 'runtime.json'), 'utf8'));
+  const hooks = require('./facet-runtime.mjs').activatePublishedRuntime(graph);
+  try { await buildDocument(root, require); } finally { hooks.deregister(); }
+}
+
+async function buildDocument(root: string, require: NodeJS.Require): Promise<void> {
   const vite = await import(pathToFileURL(require.resolve('vite')).href);
   const build: typeof buildVite = vite.build ?? vite.default?.build;
   const result = await build({

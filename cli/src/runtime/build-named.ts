@@ -95,14 +95,11 @@ export async function buildNamedRuntime(options: { name: string; project: string
   const oxcVersion = base.devDependencies?.['@oxc-node/core'];
   if (!clickyVersion || !oxcVersion) throw new Error('Embedded Facet package must declare Clicky UI and Oxc versions');
   const managedProject = pkg.name === facet || pkg.name === clicky;
-  const facetOverride = process.env.FACET_PACKAGE_PATH;
-  const installed = !managedProject && !facetOverride && !options.managed ? await installedRuntime() : undefined;
+  const installed = !managedProject && !options.managed ? await installedRuntime() : undefined;
   const layers = installed && readRuntimeLayers(installed.root);
   if (installed && !layers) throw new Error('The installed Facet runtime is missing its dependency layers; reinstall Facet to build project runtimes');
   const dependencies: Record<string, string> = layers ? { ...pkg.dependencies } : { ...manifest.dependencies as Record<string, string>, [clicky]: clickyVersion, ...options.managed, ...pkg.dependencies };
   if (managedProject) dependencies[pkg.name!] = `link:${project}`;
-  // A release named through `managed` is what was asked for; FACET_PACKAGE_PATH only replaces the default Facet.
-  if (facetOverride && !options.managed?.[facet]) dependencies[facet] = `file:${resolve(facetOverride)}`;
   progress.detail('Loading the Facet compiler');
   const compilerPath = await toolPath('@flanksource/page-runtime-build/dependencies');
   if (!layers) {

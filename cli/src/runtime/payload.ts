@@ -3,7 +3,6 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { satisfies } from 'semver';
 import { isRuntimeBuildGit, type RuntimeBuildGit } from './build-git.js';
 import type { RuntimeEnvironment } from './environment.js';
 import { runtimePlatformName, type RuntimePlatform } from './platform.js';
@@ -31,11 +30,6 @@ export function readRuntimePayload(path: string): RuntimePayload {
   return payload;
 }
 
-export function payloadSatisfies(payload: RuntimePayload, manifest: Record<string, unknown>): boolean {
-  if (['pnpm', 'overrides', 'resolutions', 'facetLocalOverride'].some(key => manifest[key] !== undefined)) return false;
-  const dependencies = manifest.dependencies as Record<string, string>;
-  return !!dependencies && Object.entries(dependencies).every(([name, range]) => !!payload.versions[name] && satisfies(payload.versions[name], range));
-}
 
 const run = promisify(execFile);
 const pending = new Map<string, Promise<RuntimeEnvironment>>();

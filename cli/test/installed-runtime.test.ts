@@ -26,7 +26,7 @@ test('packed default runtime renders with a fresh cache and disabled package man
     for (const name of ['pnpm', 'npm', 'corepack']) writeFileSync(join(bin, name), '#!/bin/sh\nexit 73\n', { mode: 0o755 });
     writeFileSync(join(project, 'Report.tsx'), 'import React from "react"; import { Page } from "@flanksource/facet"; export default ({data}) => <Page><h1>{data.message}</h1></Page>;');
     writeFileSync(join(project, 'data.json'), '{"message":"Installed runtime works"}');
-    const env = { ...process.env, FACET_PACKAGE_PATH: '', FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
+    const env = { ...process.env, FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
     for (const format of ['html', 'pdf', 'png', 'docx', 'pptx']) {
       const output = join(project, `report.${format}`);
       await run(process.execPath, [join(outDir, 'facet.cjs'), format, 'Report.tsx', '--data', 'data.json', '--skip-modules', '--output', output], { cwd: project, env, maxBuffer: 8 * 1024 * 1024 });

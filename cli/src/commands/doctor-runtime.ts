@@ -1,5 +1,5 @@
 import { readFileSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readBuildGit, type RuntimeBuildGit } from '../runtime/build-git.js';
 import { installedRuntime, installedRuntimePayload } from '../runtime/installed.js';
@@ -10,7 +10,6 @@ import { toolPath } from '../runtime/tools.js';
 import { resolveRuntimeChain } from '../runtime/chain.js';
 import { RUNTIME_CONTRACT } from '../runtime/contract.js';
 import { runtimeLibraryPackages } from '../runtime/default.js';
-import { devRuntime, type DevRuntime } from '../runtime/dev.js';
 import { assetPath } from '../utils/assets.js';
 import type { Logger } from '../utils/logger.js';
 import type { CheckResult } from './doctor.js';
@@ -25,7 +24,7 @@ export interface RuntimeInspection {
   type: 'dist-git' | 'dist-local' | 'src-local';
   git?: RuntimeBuildGit | undefined;
   sizeBytes?: number | undefined;
-  sizeBasis: 'archive' | 'runtime-directory' | 'dev-artifacts';
+  sizeBasis: 'archive' | 'runtime-directory';
   builtAt?: string | undefined;
   builtAtSource?: 'artifact-mtime';
   links?: RuntimeInspectionLink[];
@@ -99,36 +98,11 @@ async function inspectNamedRuntime(build: ReturnType<typeof listNamedRuntimes>[n
   return row;
 }
 
-async function inspectDevRuntime(dev: DevRuntime, warnings: string[]): Promise<RuntimeInspection> {
-  const compilerRoot = realpathSync(join(dev.facetRoot, 'node_modules/@flanksource/page-runtime'));
-  const links = await Promise.all([
-    { id: 'facet', library: '@flanksource/facet', checkout: dev.facetRoot, build: 'dist/runtime/importmap.json' },
-    { id: 'clicky-ui', library: '@flanksource/clicky-ui', checkout: dev.clickyUiRoot, build: 'dist/runtime/importmap.json' },
-    { id: 'page-runtime', library: '@flanksource/page-runtime', checkout: compilerRoot, build: relative(compilerRoot, dev.compiler) },
-  ].map(link => inspectLink(link, warnings)));
-  const row: RuntimeInspection = {
-    selector: '--dev', path: dev.facetRoot, type: 'dist-local', git: links[0]?.git, links, sizeBasis: 'dev-artifacts',
-  };
-  try {
-    const facet = artifactTree(join(dev.facetRoot, 'dist/runtime'));
-    const clicky = artifactTree(join(dev.clickyUiRoot, 'dist/runtime'));
-    const compiler = statSync(dev.compiler);
-    row.sizeBytes = facet.sizeBytes + clicky.sizeBytes + compiler.size;
-    row.builtAt = new Date(Math.max(facet.mtimeMs, clicky.mtimeMs, compiler.mtimeMs)).toISOString();
-    row.builtAtSource = 'artifact-mtime';
-  } catch (error) { runtimeWarning(warnings, 'Local runtime artifacts', error); }
-  return row;
-}
-
 export async function inspectRuntimes(): Promise<{ runtimes: RuntimeInspection[]; warnings: string[] }> {
   const runtimes: RuntimeInspection[] = [];
   const warnings: string[] = [];
   const bundled = inspectBundledRuntime(warnings);
   if (bundled) runtimes.push(bundled);
-  try {
-    const dev = devRuntime();
-    if (dev) runtimes.push(await inspectDevRuntime(dev, warnings));
-  } catch (error) { runtimeWarning(warnings, 'Local runtime', error); }
   try {
     const builds = listNamedRuntimes(sharedRuntimeCacheRoot(), error => runtimeWarning(warnings, 'Runtime registry', error));
     for (const build of builds) runtimes.push(await inspectNamedRuntime(build, warnings));
@@ -154,7 +128,7 @@ export function renderRuntimeInventory(runtimes: RuntimeInspection[], logger: Lo
   logger.log('\nRuntimes');
   for (const row of runtimes) {
     const time = row.builtAt ? `${row.builtAtSource === 'artifact-mtime' ? 'modified' : 'built'} ${new Date(row.builtAt).toISOString()}` : 'unknown build time';
-    const sizeKind = { archive: 'archive', 'runtime-directory': 'directory', 'dev-artifacts': 'artifacts' }[row.sizeBasis];
+    const sizeKind = { archive: 'archive', 'runtime-directory': 'directory' }[row.sizeBasis];
     logger.log(`  ${row.selector}  ${row.type} · ${gitLabel(row.git)} · ${sizeLabel(row.sizeBytes)} (${sizeKind}) · ${time}`);
     logger.log(`    ${row.path}`);
     for (const link of row.links ?? []) logger.log(`    ${link.id}  ${gitLabel(link.git)}  ${link.checkout}`);
@@ -169,8 +143,6 @@ function failure(id: string, name: string, error: unknown): CheckResult {
 export async function checkActiveRuntime(): Promise<CheckResult> {
   const name = 'Active page runtime';
   try {
-    const dev = devRuntime();
-    if (dev) return { id: 'global-modules', name: 'Local page runtime', status: 'pass', message: `${dev.facetRoot}; Clicky UI: ${dev.clickyUiRoot}; compiler: ${dev.compiler}` };
     const payload = installedRuntimePayload();
     if (runtimePlatformName(payload.target) !== runtimePlatformName()) throw new Error(`Runtime targets ${runtimePlatformName(payload.target)}; expected ${runtimePlatformName()}`);
     const { links, notices } = await resolveRuntimeChain();
@@ -181,7 +153,7 @@ export async function checkActiveRuntime(): Promise<CheckResult> {
 }
 
 export async function fixGlobalModuleStore(): Promise<CheckResult> {
-  try { if (!process.env.FACET_DEV_ROOT) await installedRuntime(); return checkActiveRuntime(); }
+  try { await installedRuntime(); return checkActiveRuntime(); }
   catch (error) { return failure('global-modules', 'Active page runtime', error); }
 }
 

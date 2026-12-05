@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import type { DevRuntime } from './dev.js';
+import type { LinkedCheckout } from './linked-checkout.js';
 import { clicky, facet } from './layers.js';
 import type { RuntimeLink } from './named.js';
 
@@ -133,7 +133,7 @@ async function buildLibraryLink(options: { build: LinkBuilder; checkout: string;
 }
 
 /** Builds the clicky-ui link first, then the facet link on top of clicky-ui's fragment; the result is ordered base first. */
-export async function buildCheckoutLinks(options: { runtime: Pick<DevRuntime, 'facetRoot' | 'clickyUiRoot'>; build: LinkBuilder; report?: ((line: string) => void) | undefined }): Promise<RuntimeLink[]> {
+export async function buildCheckoutLinks(options: { runtime: LinkedCheckout; build: LinkBuilder; report?: ((line: string) => void) | undefined }): Promise<RuntimeLink[]> {
   const { runtime, build, report } = options;
   const ui = await buildLibraryLink({ build, checkout: runtime.clickyUiRoot, expected: clicky, defines: await readClickyUiDefines(runtime.clickyUiRoot), report });
   const base = JSON.parse(readFileSync(join(runtime.clickyUiRoot, 'dist/runtime/importmap.json'), 'utf8')) as object;

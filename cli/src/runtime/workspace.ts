@@ -8,14 +8,9 @@ export function sharedRuntimeCacheRoot(): string {
   return resolve(process.env.FACET_CACHE_DIR || join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'facet'));
 }
 
-export function runtimeCacheRoot(): string {
-  const root = sharedRuntimeCacheRoot();
-  return process.env.FACET_DEV_ROOT ? join(root, 'dev', createHash('sha256').update(resolve(process.env.FACET_DEV_ROOT)).digest('hex')) : root;
-}
-
 export function compilationWorkspace(options: { consumerRoot: string; templatePath: string; skipModules?: boolean; redact?: unknown; invalidate?: boolean; runtime?: string }): string {
   const identity = createHash('sha256').update(JSON.stringify({ consumerRoot: resolve(options.consumerRoot), templatePath: options.templatePath, skipModules: !!options.skipModules, redact: options.redact, version: VERSION, runtime: options.runtime })).digest('hex');
-  const parent = join(runtimeCacheRoot(), 'compilations');
+  const parent = join(sharedRuntimeCacheRoot(), 'compilations');
   mkdirSync(parent, { recursive: true });
   const pointer = join(parent, `${identity}.current.json`);
   if (options.invalidate) {
@@ -31,6 +26,5 @@ export function compilationWorkspace(options: { consumerRoot: string; templatePa
 }
 
 export function serverCacheDirectory(config: { cacheDir?: string; templatesDir: string }): string {
-  if (process.env.FACET_DEV_ROOT && config.cacheDir) return join(resolve(config.cacheDir), 'dev', createHash('sha256').update(resolve(process.env.FACET_DEV_ROOT)).digest('hex'));
-  return config.cacheDir ? resolve(config.cacheDir) : join(runtimeCacheRoot(), 'servers', createHash('sha256').update(resolve(config.templatesDir)).digest('hex'));
+  return config.cacheDir ? resolve(config.cacheDir) : join(sharedRuntimeCacheRoot(), 'servers', createHash('sha256').update(resolve(config.templatesDir)).digest('hex'));
 }

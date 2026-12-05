@@ -5,7 +5,7 @@ import { facetForClicky, parseRuntimeSpec, resolveRuntimeSpec, type RuntimeSpec,
 import { assetPath } from '../utils/assets.js';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readBuildGit } from './build-git.js';
-import { resolveDevRuntime } from './dev.js';
+import { resolveLinkedCheckout } from './linked-checkout.js';
 import { installedRuntime, installedRuntimePayload } from './installed.js';
 import { clicky, facet, readRuntimeLayers, snapshotTree } from './layers.js';
 import { buildCheckoutLinks, loadLinkBuilder } from './link-build.js';
@@ -16,7 +16,7 @@ import { validateRuntimeFiles } from './published-graph.js';
 const localMetadata = ['facet-runtime.json', '.leases', '.npmrc', '.runtime-ready.json'];
 
 async function installLinkedRuntime(options: { source: string; report?: ((line: string) => void) | undefined }): Promise<NamedRuntime> {
-  const runtime = resolveDevRuntime(resolve(options.source), '--link');
+  const runtime = resolveLinkedCheckout(resolve(options.source));
   const { name, version } = JSON.parse(readFileSync(join(runtime.facetRoot, 'package.json'), 'utf8')) as { name: string; version: string };
   const shipped = await installedRuntime();
   const layers = readRuntimeLayers(shipped.root);

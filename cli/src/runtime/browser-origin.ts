@@ -5,8 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { createPackageHandler } from '@flanksource/page-runtime/dev';
 import { publishPackage } from '@flanksource/page-runtime/publication';
 import { browserRuntimeAssets } from '../server/playground-form-generated.js';
-import { devRuntime } from './dev.js';
-import { runtimeCacheRoot } from './workspace.js';
+import { sharedRuntimeCacheRoot } from './workspace.js';
 import { resolveRuntimeChain } from './chain.js';
 import { selectedRuntime } from './named.js';
 import { packagedBrowserPackages, upstreamOrigin, upstreamRegistry } from './browser-packages.js';
@@ -32,15 +31,14 @@ export async function startBrowserOrigin(options: {
 }): Promise<BrowserOrigin> {
   const host = new URL(options.hostOrigin);
   if (host.origin !== options.hostOrigin || !['http:', 'https:'].includes(host.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(host.hostname)) throw new Error('Automatic browser runtime requires an exact loopback origin; configure a hosted runtime origin for remote playgrounds');
-  const dev = devRuntime();
   const selected = selectedRuntime();
-  const installed = dev ? undefined : await packagedBrowserPackages(selected ? [{ directory: selected.root }] : (await resolveRuntimeChain()).roots);
+  const installed = await packagedBrowserPackages(selected ? [{ directory: selected.root }] : (await resolveRuntimeChain()).roots);
   for (const root of options.themeRoots ?? []) await publishPackage({ libraryDir: root });
   const roots = [...new Set([
-    ...(dev ? [dev.clickyUiRoot, dev.facetRoot] : []), ...(options.themeRoots ?? []),
+    ...(options.themeRoots ?? []),
     ...(options.publishedThemes ?? []).map(theme => theme.sourceRoot),
   ])];
-  const packages = roots.length ? await createPackageHandler({ packages: roots, upstreamRegistry, upstreamOrigin, stateDir: join(runtimeCacheRoot(), 'browser-packages') }) : undefined;
+  const packages = roots.length ? await createPackageHandler({ packages: roots, upstreamRegistry, upstreamOrigin, stateDir: join(sharedRuntimeCacheRoot(), 'browser-packages') }) : undefined;
   const publication = packages?.current();
   for (const theme of options.publishedThemes ?? []) {
     if (publication?.packages[theme.package]?.build !== theme.build) {

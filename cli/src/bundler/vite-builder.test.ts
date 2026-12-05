@@ -10,7 +10,6 @@ it('removes temporary registry credentials when installed runtime selection fail
   const parent = resolve('.tmp');
   mkdirSync(parent, { recursive: true });
   const root = mkdtempSync(join(parent, 'runtime-failure-'));
-  vi.stubEnv('FACET_PACKAGE_PATH', '');
   const logger = new Logger(false);
   const facet = new FacetDirectory({ consumerRoot: root, buildRoot: root, templateFile: 'Report.tsx', logger });
   writeFileSync(join(root, 'package.json'), '{"dependencies":{"react":"18.3.1"}}');

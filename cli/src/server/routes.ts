@@ -313,11 +313,10 @@ export function cacheKeyForRequest(parsed: ParsedRenderRequest, config: ServerCo
  * A signed PDF embeds the signing time (and, with a TSA, a fresh timestamp
  * token), so its bytes are not a function of its inputs. Caching one replays
  * the original timestamp on every later render, so these bypass the cache.
- * Only the PDF path applies the signature. Dev requests also bypass reuse so
- * rebuilding a local library takes effect on the next render.
+ * Only the PDF path applies the signature.
  */
 function isCacheable(parsed: ParsedRenderRequest): boolean {
-  return !process.env.FACET_DEV_ROOT && !(parsed.signature && parsed.format === 'pdf') && parsed.htmlMode !== 'linked' && parsed.htmlMode !== 'bundle';
+  return !(parsed.signature && parsed.format === 'pdf') && parsed.htmlMode !== 'linked' && parsed.htmlMode !== 'bundle';
 }
 
 /**

@@ -29,13 +29,11 @@ function releasedLink(link: ChainLink): boolean {
 }
 
 export async function resolveHTMLRuntime(options: { consumerRoot?: string; skipModules?: boolean }): Promise<Record<string, string> | undefined> {
-  if (process.env.FACET_DEV_ROOT) return undefined;
   const selected = selectedRuntime();
   if (selected) {
     const pins = managedVersions(readRuntimeLayers(selected.root)?.versions);
     return releasedRuntime(selected, pins[facet]!) ? pins : undefined;
   }
-  if (!options.skipModules && process.env.FACET_PACKAGE_PATH?.trim()) return undefined;
 
   const { links } = await resolveRuntimeChain();
   if (!links.every(releasedLink)) return undefined;

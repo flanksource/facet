@@ -100,8 +100,6 @@ beforeEach(() => {
   scratch = realpathSync(mkdtempSync(resolve('../.tmp/install-link-')));
   cache = join(scratch, 'cache');
   report = [];
-  vi.stubEnv('FACET_DEV_ROOT', '');
-  vi.stubEnv('FACET_PACKAGE_PATH', '');
   vi.stubEnv('FACET_CACHE_DIR', cache);
   createFixtures();
 });

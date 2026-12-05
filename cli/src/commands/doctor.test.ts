@@ -42,7 +42,6 @@ describe('runDoctor JSON contract', () => {
       'oxc-node',
       'tailwindcss',
       'sharp',
-      'facet-package-path',
       'facet-version',
       'npmrc-leakage',
       'global-modules',
@@ -59,16 +58,11 @@ describe('runDoctor JSON contract', () => {
   });
 
   it('returns exit code 0 when no checks fail and 1 when any check fails', async () => {
-    // Synthetic FAIL: invalid FACET_PACKAGE_PATH
-    const savedEnv = process.env.FACET_PACKAGE_PATH;
-    process.env.FACET_PACKAGE_PATH = '/nonexistent/path/xyz';
-    try {
-      const exit = await runDoctor({ consumerRoot, verbose: false, json: true });
-      expect(exit).toBe(1);
-    } finally {
-      if (savedEnv === undefined) delete process.env.FACET_PACKAGE_PATH;
-      else process.env.FACET_PACKAGE_PATH = savedEnv;
-    }
+    // Synthetic FAIL: an auth token in .facet/.npmrc that .gitignore does not cover
+    mkdirSync(join(consumerRoot, '.facet'), { recursive: true });
+    writeFileSync(join(consumerRoot, '.facet', '.npmrc'), '_authToken=secret\n');
+    const exit = await runDoctor({ consumerRoot, verbose: false, json: true });
+    expect(exit).toBe(1);
   });
 });
 
