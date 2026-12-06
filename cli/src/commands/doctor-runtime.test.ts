@@ -6,7 +6,6 @@ import { writePublishedRuntime } from '../../test/fixtures/published-runtime.js'
 import { readBuildGit } from '../runtime/build-git.js';
 import { RUNTIME_CONTRACT } from '../runtime/contract.js';
 import { setDefaultRuntime } from '../runtime/default.js';
-import { devRuntime } from '../runtime/dev.js';
 import { installedRuntime, installedRuntimePayload } from '../runtime/installed.js';
 import { clicky, facet } from '../runtime/layers.js';
 import { publishNamedRuntime } from '../runtime/named.js';
@@ -15,7 +14,6 @@ import { Logger } from '../utils/logger.js';
 import { checkActiveRuntime, inspectRuntimes, renderRuntimeInventory } from './doctor-runtime.js';
 
 vi.mock('../runtime/installed.js', { spy: true });
-vi.mock('../runtime/dev.js', { spy: true });
 
 const builtAt = '2026-07-22T18:00:00.000Z';
 const version = '1.2.0';
@@ -30,8 +28,6 @@ beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(parent, 'doctor-runtimes-')));
   cache = join(scratch, 'cache');
   vi.stubEnv('FACET_CACHE_DIR', cache);
-  vi.stubEnv('FACET_DEV_ROOT', undefined);
-  vi.mocked(devRuntime).mockReturnValue(undefined);
   vi.mocked(installedRuntimePayload).mockReturnValue({
     schema: 1, facetVersion: version, target: runtimePlatform(), sha256: 'a'.repeat(64), versions: {},
     builtAt, archiveBytes, git: { tag, commit: 'b'.repeat(40), dirty: false },
@@ -145,34 +141,6 @@ describe('doctor runtime inventory', () => {
       sizeBasis: 'runtime-directory', git: { commit, tag, dirty: false },
       links: [{ ...links[0], git: { commit, tag, dirty: true } }],
     }));
-  });
-
-  it('reports active dev inputs with an artifact modification timestamp', async () => {
-    const { checkout: facetRoot, commit } = gitFixture();
-    const clickyUiRoot = join(facetRoot, 'clicky');
-    const compilerRoot = join(facetRoot, 'compiler');
-    const compiler = join(compilerRoot, 'dependencies.mjs');
-    mkdirSync(join(facetRoot, 'node_modules/@flanksource'), { recursive: true });
-    mkdirSync(compilerRoot);
-    symlinkSync(compilerRoot, join(facetRoot, 'node_modules/@flanksource/page-runtime'));
-    const time = new Date(builtAt);
-    for (const root of [facetRoot, clickyUiRoot]) {
-      mkdirSync(join(root, 'dist/runtime'), { recursive: true });
-      const manifest = join(root, 'dist/runtime/importmap.json');
-      writeFileSync(manifest, '{}');
-      utimesSync(manifest, time, time);
-    }
-    writeFileSync(compiler, 'export {};');
-    utimesSync(compiler, time, time);
-    vi.mocked(devRuntime).mockReturnValue({ facetRoot, clickyUiRoot, compiler });
-
-    const { runtimes, warnings } = await inspectRuntimes();
-    expect(warnings).toEqual([]);
-    expect(runtimes[1]).toMatchObject({
-      selector: '--dev', type: 'dist-local', path: facetRoot, git: { commit, tag, dirty: true },
-      sizeBasis: 'dev-artifacts', sizeBytes: Buffer.byteLength('{}{}export {};'), builtAt, builtAtSource: 'artifact-mtime',
-      links: [{ checkout: facetRoot }, { checkout: clickyUiRoot }, { checkout: compilerRoot }],
-    });
   });
 
   it('warns about missing builds and missing link artifacts while reporting other runtimes', async () => {

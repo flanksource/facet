@@ -31,7 +31,7 @@ describe('installed Office library exports', () => {
       await run('pnpm', ['install', '--ignore-scripts', '--prod'], { cwd: consumer, maxBuffer: 5 * 1024 * 1024 });
       const output = join(consumer, 'output');
       await run(process.execPath, ['render.mjs', 'report.md', output], {
-        cwd: consumer, env: { ...process.env, FACET_PACKAGE_PATH: tarball, FACET_LOW_PRIORITY: '0' }, maxBuffer: 5 * 1024 * 1024,
+        cwd: consumer, env: { ...process.env, FACET_LOW_PRIORITY: '0' }, maxBuffer: 5 * 1024 * 1024,
       });
       for (const format of ['docx', 'pptx'] as const) {
         const zip = await JSZip.loadAsync(await readFile(join(output, `consumer.${format}`)));

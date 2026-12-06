@@ -30,8 +30,6 @@ it.each([
   { npm: true, git: { ...git, tag: 'v2.0.0', dirty: true }, hasDocument: true, expected: undefined },
   { npm: undefined, git: undefined, hasDocument: true, expected: undefined },
 ] as const)('pins a cache default facet only when it is a clean npm release ($npm, $git.dirty)', async ({ npm, git: runtimeGit, hasDocument, expected }) => {
-  vi.stubEnv('FACET_DEV_ROOT', '');
-  vi.stubEnv('FACET_PACKAGE_PATH', '');
   vi.mocked(existsSync).mockReturnValue(hasDocument);
   vi.mocked(installedRuntimePayload).mockReturnValue({ npm: true, git, versions, facetVersion: versions[facet] } as ReturnType<typeof installedRuntimePayload>);
   vi.mocked(resolveRuntimeChain).mockResolvedValue({ links: [
@@ -48,8 +46,6 @@ it.each([
   { npm: true, git: undefined, expected: undefined },
   { npm: undefined, git, expected: undefined },
 ] as const)('requires npm provenance and a clean release for the default runtime ($npm, $git.dirty)', async ({ npm, git, expected }) => {
-  vi.stubEnv('FACET_DEV_ROOT', '');
-  vi.stubEnv('FACET_PACKAGE_PATH', '');
   vi.mocked(installedRuntimePayload).mockReturnValue({ npm, git, versions, facetVersion: versions[facet] } as ReturnType<typeof installedRuntimePayload>);
   expect(await resolveHTMLRuntime({})).toEqual(expected);
 });
@@ -62,8 +58,6 @@ it.each([
   { npm: true, git, links: [{ id: 'facet' }], hasDocument: true, expected: undefined },
   { npm: undefined, git, links: undefined, hasDocument: true, expected: undefined },
 ] as const)('uses the selected pins only for a clean npm registration with a published document runtime ($npm, $git.dirty, $links, $hasDocument)', async ({ npm, git, links, hasDocument, expected }) => {
-  vi.stubEnv('FACET_DEV_ROOT', '');
-  vi.stubEnv('FACET_PACKAGE_PATH', '/workspace/facet');
   vi.mocked(existsSync).mockReturnValue(hasDocument);
   vi.mocked(selectedRuntime).mockReturnValue({ root: '/runtime', npm, git, links } as ReturnType<typeof selectedRuntime>);
   vi.mocked(readRuntimeLayers).mockReturnValue({ versions } as ReturnType<typeof readRuntimeLayers>);
@@ -71,14 +65,8 @@ it.each([
   expect(installedRuntimePayload).not.toHaveBeenCalled();
 });
 
-it('bundles for development, a Facet override, or a workspace dependency in the default runtime', async () => {
+it('bundles for a workspace dependency in the default runtime', async () => {
   vi.mocked(installedRuntimePayload).mockReturnValue({ npm: true, git, versions, facetVersion: versions[facet] } as ReturnType<typeof installedRuntimePayload>);
-  vi.stubEnv('FACET_DEV_ROOT', '/workspace/facet');
-  expect(await resolveHTMLRuntime({ skipModules: true })).toBeUndefined();
-  vi.stubEnv('FACET_DEV_ROOT', '');
-  vi.stubEnv('FACET_PACKAGE_PATH', '/workspace/facet');
-  expect(await resolveHTMLRuntime({})).toBeUndefined();
-  vi.stubEnv('FACET_PACKAGE_PATH', '');
   vi.mocked(snapshotPackageManifest).mockResolvedValue(JSON.stringify({ dependencies: { [clicky]: 'link:/workspace/clicky-ui' } }));
   expect(await resolveHTMLRuntime({})).toBeUndefined();
   expect(await resolveHTMLRuntime({ skipModules: true })).toEqual(pins);

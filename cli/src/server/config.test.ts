@@ -65,7 +65,6 @@ describe('loadConfig cache directory', () => {
     const root = resolve('.tmp/server-cache-root');
     const templatesDir = resolve('.tmp/server-templates');
     vi.stubEnv('FACET_CACHE_DIR', root);
-    vi.stubEnv('FACET_DEV_ROOT', '');
     const config = loadConfig({ templatesDir });
     expect(config.cacheDir).toBeUndefined();
     expect(serverCacheDirectory(config)).toBe(join(root, 'servers', createHash('sha256').update(templatesDir).digest('hex')));
@@ -73,7 +72,6 @@ describe('loadConfig cache directory', () => {
 
   it('uses --cache-dir verbatim', () => {
     const cacheDir = resolve('.tmp/explicit-server-cache');
-    vi.stubEnv('FACET_DEV_ROOT', '');
     expect(serverCacheDirectory(loadConfig({ cacheDir }))).toBe(cacheDir);
   });
 });

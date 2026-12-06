@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { runtimeCacheRoot } from '../runtime/workspace.js';
+import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
 
 // Dot-directories (.git, .facet, .tmp, .gavel, .vitest, …) are skipped wholesale
 // in the walk; this set only needs the non-dot build-output/tool dirs.
@@ -37,7 +37,7 @@ const PERSISTED_DIGEST_FILE = 'build-key-cache.json';
 const PERSISTED_DIGEST_LIMIT = 64;
 
 function persistedDigestPath(consumerRoot: string): string {
-  return join(runtimeCacheRoot(), 'source-digests', createHash('sha256').update(consumerRoot).digest('hex'), PERSISTED_DIGEST_FILE);
+  return join(sharedRuntimeCacheRoot(), 'source-digests', createHash('sha256').update(consumerRoot).digest('hex'), PERSISTED_DIGEST_FILE);
 }
 
 function readPersistedDigest(consumerRoot: string, entryKey: string): TreeDigestCacheEntry | undefined {

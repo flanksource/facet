@@ -6,7 +6,10 @@ import { RenderCache } from './render-cache.js';
 import { WorkerPool } from './worker-pool.js';
 
 const state = vi.hoisted(() => ({ message: 'first build', runtime: 'chain-a' }));
-vi.mock('../runtime/chain.js', () => ({ activeRuntimeIdentity: async () => state.runtime }));
+vi.mock('../runtime/chain.js', () => ({
+  activeRuntimeIdentity: async () => state.runtime,
+  withRuntimeChain: async (render: () => Promise<unknown>) => render(),
+}));
 vi.mock('./render-pipeline.js', () => ({
   cleanupTempDir: vi.fn(),
   injectHeaderFooter: async ({ html }: { html: string }) => html,
@@ -15,34 +18,22 @@ vi.mock('./render-pipeline.js', () => ({
   resolveTemplateSource: async () => ({ consumerRoot: '/example', entryFile: 'Report.tsx', templateName: 'report' }),
   respondWithOutput: async ({ content }: { content: string }) => new Response(content),
 }));
-vi.mock('../runtime/installed.js', () => ({ installedRuntime: async () => { throw new Error('Installed archive accessed'); } }));
 import { handleRender, handleRenderStream } from './routes.js';
-import { createServer } from './preview.js';
 
 let scratch: string;
 beforeEach(() => {
   mkdirSync(resolve('../.tmp'), { recursive: true });
-  scratch = mkdtempSync(resolve('../.tmp/dev-server-'));
+  scratch = mkdtempSync(resolve('../.tmp/render-cache-'));
   state.message = 'first build';
   state.runtime = 'chain-a';
-  vi.stubEnv('FACET_DEV_ROOT', '');
 });
-afterEach(() => { vi.unstubAllEnvs(); rmSync(scratch, { recursive: true, force: true }); });
-
-it('starts a dev server with skip-modules without requiring the installed archive', async () => {
-  vi.stubEnv('FACET_DEV_ROOT', '/example/facet');
-  const server = await createServer(loadConfig({ workers: '0', port: '0', templatesDir: scratch, skipModules: true }));
-  try { expect((await fetch(new URL('/healthz', server.url))).status).toBe(200); }
-  finally { await server.stop(); }
-});
+afterEach(() => { rmSync(scratch, { recursive: true, force: true }); });
 
 describe.each([['direct', handleRender], ['streamed', handleRenderStream]] as const)('%s render caching', (_name, render) => {
   it.each([
-    { case: 'reuses the cached render while the runtime chain is unchanged', dev: false, rebuilt: 'chain-a', expected: 'first build' },
-    { case: 'renders again after a linked runtime is rebuilt', dev: false, rebuilt: 'chain-b', expected: 'rebuilt locally' },
-    { case: 'always renders again in dev mode', dev: true, rebuilt: 'chain-a', expected: 'rebuilt locally' },
-  ])('$case', async ({ dev, rebuilt, expected }) => {
-    if (dev) vi.stubEnv('FACET_DEV_ROOT', '/example/facet');
+    { case: 'reuses the cached render while the runtime chain is unchanged', rebuilt: 'chain-a', expected: 'first build' },
+    { case: 'renders again after a linked runtime is rebuilt', rebuilt: 'chain-b', expected: 'rebuilt locally' },
+  ])('$case', async ({ rebuilt, expected }) => {
     const config = loadConfig({ workers: '0' });
     const pool = new WorkerPool(0);
     const cache = new RenderCache(scratch, 1024 * 1024);

@@ -81,22 +81,6 @@ function publishedRuntimePlugin(runtime, target) {
 
 export async function facetRuntimePlugin(facetRoot, target) {
   const runtime = JSON.parse(readFileSync(join(facetRoot, 'runtime.json'), 'utf8'));
-  if (runtime.graph) return publishedRuntimePlugin(runtime, target);
-  const compiler = '__FACET_RUNTIME_COMPILER__';
-  const { dependencyRuntimePlugin } = await import(/* @vite-ignore */ compiler);
-  const base = runtime.compiled[target];
-  const plugin = dependencyRuntimePlugin({ root: runtime.root, cacheDir: runtime.compiledCache, base, versions: runtime.versions });
-  if (!runtime.pinned) return plugin;
-  return {
-    ...plugin,
-    resolveId(source, importer, options) {
-      if (importer && !source.startsWith('.') && !source.startsWith('\0') && !isAbsolute(source) && !isBuiltin(source) && !/^[a-z][a-z0-9+.-]*:/i.test(source) && !Object.hasOwn(base.imports, source)) {
-        const [file] = source.split(/[?#]/);
-        const name = /^(?:@[^/]+\/)?[^/]+/.exec(file)?.[0];
-        const asset = (file !== source || /\.(css|json)$/.test(file)) && name && existsSync(join(runtime.nodeModules, name, 'package.json'));
-        if (!asset) throw new Error(`${importer}: import ${source} is absent from Facet runtime ${runtime.pinned}; add the dependency and run facet runtime build`);
-      }
-      return plugin.resolveId.call(this, source, importer, options);
-    },
-  };
+  if (!runtime.graph) throw new Error(`${join(facetRoot, 'runtime.json')} has no published runtime graph; rebuild the runtime (facet runtime install|default)`);
+  return publishedRuntimePlugin(runtime, target);
 }

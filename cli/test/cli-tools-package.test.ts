@@ -30,7 +30,7 @@ test('installed CLI inspection and lint use normal dependencies without a render
     writeFileSync(join(project, 'sample.png'), await sharp({ create: { width: 2, height: 3, channels: 3, background: '#ffffff' } }).png().toBuffer());
     writeFileSync(join(project, 'sample.pdf'), await pdfFixture());
     writeFileSync(join(project, 'Report.tsx'), 'export default () => <Page><p>Normal CLI dependency</p></Page>;');
-    const env = { ...process.env, FACET_PACKAGE_PATH: '', FACET_DEV_ROOT: '', FACET_CACHE_DIR: cache };
+    const env = { ...process.env, FACET_CACHE_DIR: cache };
     for (const file of ['sample.png', 'sample.pdf']) {
       const result = await run(process.execPath, [join(out, 'facet.cjs'), 'inspect', file, '--json'], { cwd: project, env, maxBuffer: 4 * 1024 * 1024 });
       expect(JSON.parse(result.stdout)[0]).toMatchObject({ format: file.split('.').at(-1) });

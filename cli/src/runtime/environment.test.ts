@@ -85,12 +85,12 @@ describe('shared runtime dependency environments', () => {
     mkdirSync(local);
     writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'example-kit', version: '1.2.3', dependencies: {} }));
     writeFileSync(join(local, 'index.js'), 'export const value = 1;');
-    const manifest = { dependencies: { ...input.manifest.dependencies, 'example-kit': `file:${local}` }, facetLocalOverride: { path: local, fingerprint: 'first-build' } };
+    const manifest = { dependencies: { ...input.manifest.dependencies, 'example-kit': `file:${local}` } };
     let installs = 0;
     const install = async (root: string) => { installs++; return input.install(root); };
     const first = await ensureEnvironment({ ...input, install, manifest });
     writeFileSync(join(local, 'index.js'), 'export const value = 2;');
-    const second = await ensureEnvironment({ ...input, install, manifest: { ...manifest, facetLocalOverride: { path: local, fingerprint: 'second-build' } } });
+    const second = await ensureEnvironment({ ...input, install, manifest });
     expect({ installs, sameEnvironment: first.root === second.root }).toEqual({ installs: 1, sameEnvironment: true });
     writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'example-kit', version: '1.2.3', dependencies: { react: '^18' } }));
     const third = await ensureEnvironment({ ...input, install, manifest });

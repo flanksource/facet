@@ -10,7 +10,6 @@ const REPO_ROOT = join(import.meta.dirname, '../..');
 const FIXTURES_DIR = join(import.meta.dirname, 'fixtures');
 const TEMP_ROOT = join(REPO_ROOT, '.tmp');
 
-process.env['FACET_PACKAGE_PATH'] = REPO_ROOT;
 
 let cacheDir: string;
 let server: ServerHandle;

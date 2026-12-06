@@ -18,9 +18,9 @@ facet doctor
 facet html Report.tsx --skip-modules --output report.html
 ```
 
-`facet doctor` reports the size, build time and Git revision of the bundled and registered runtimes. A clean distribution built at an exact Git tag is `dist-git`. Other prebuilt runtimes and the local build artifacts used by `--dev` are `dist-local`. A registration created with `runtime install --link` is `src-local` and shows the current Git state of each linked checkout. Git revisions use the exact tag or abbreviated commit with `-dirty` for local changes.
+`facet doctor` reports the size, build time and Git revision of the bundled and registered runtimes. A clean distribution built at an exact Git tag is `dist-git`. Other prebuilt runtimes are `dist-local`. A registration created with `runtime install --link` is `src-local` and shows the current Git state of each linked checkout. Git revisions use the exact tag or abbreviated commit with `-dirty` for local changes.
 
-Sizes refer to the compressed bundled archive, the registered runtime directory, or the active local build artifacts. For `--dev`, the timestamp is the latest modification time among the reported artifacts. Use `facet doctor --json` for full commits, exact byte counts, and the measurement basis.
+Sizes refer to the compressed bundled archive or the registered runtime directory. Use `facet doctor --json` for full commits, exact byte counts, and the measurement basis.
 
 The first render verifies the archive SHA-256, checks its Facet version and platform, then extracts it atomically. Later renders reuse that directory. A default render never runs pnpm, npm or corepack. Custom dependencies are resolved from the consumer manifest and any manifest next to the template. Workspace/catalog references and local overrides are resolved before selecting the dependency environment.
 
@@ -108,7 +108,7 @@ The first command copies the runtime, so the registered runtime remains usable i
 
 ### Register a linked checkout
 
-`--link` registers a Facet checkout as a linked runtime that behaves like a pnpm workspace link. Previews load Facet and the Clicky UI checkout linked at `node_modules/@flanksource/clicky-ui` straight from their source, compiled in the browser by the page-runtime developer library links, so source edits need no rebuild. The source must be a Facet checkout with Clicky UI and page-runtime checkouts linked into its `node_modules`; the shipped `facet` and `clicky-ui` names cannot be linked.
+`--link` registers a Facet checkout and the Clicky UI checkout linked at `node_modules/@flanksource/clicky-ui`. Live HTML exports that select this runtime can load source directly from those checkouts. The Playground's Browser preview reads the published browser package snapshot. Use a Facet checkout with local Clicky UI and page-runtime checkouts linked into its `node_modules`.
 
 Build both libraries and generate the Clicky UI icons first. The command fails with the exact command to run when an artifact is missing.
 
@@ -120,7 +120,7 @@ facet runtime install ~/src/facet --link
 
 Installing builds the Clicky UI link, then the Facet link on top of Clicky UI's runtime fragment, writing `dist/runtime/link.json` in each checkout. Link entries are derived from each `package.json` `exports` map: every browser JavaScript export under `dist` is mapped to the same path under `src`. Exports without source, such as generated style bundles, stay on the checkout's `dist` and are reported on stderr. Clicky UI's `__CLICKY_COMMIT__`, `__CLICKY_TAG__`, `__CLICKY_DATE__` and `__CLICKY_DIRTY__` constants come from its Git checkout.
 
-The runtime is named `<package>-link` (`facet-link`) at the checkout's package version and snapshots the shipped runtime's browser packages, so third-party dependencies and a published fallback remain available. Its `facet-runtime.json` records the linked checkouts, base library first:
+The runtime is named `<package>-link` (`facet-link`) at the checkout's package version. It snapshots the shipped runtime's browser packages and the Facet checkout's built stylesheet. Its `facet-runtime.json` records the linked checkouts, base library first:
 
 ```json
 "links": [
@@ -155,7 +155,7 @@ The tracked verification fixture covers cache identity and concurrency, independ
 gavel fixtures cli/test/runtime-cache.fixture.yaml
 ```
 
-Node SSR and browser rendering share the installed dependency graph. Node resolves scoped imports to the same files the browser runtime serves. Templates can import public Clicky UI and Facet components and browser-compatible exports such as `@flanksource/icons/mi` without declaring them. Clicky UI supplies the version when both libraries expose a package. Use `--skip-modules` to render exclusively with the shipped runtime. With ordinary rendering, declare new packages in the project’s `package.json` so Facet can install them. Named runtimes also expose their template imports to `gavel edit --facet-runtime`.
+Node SSR and browser rendering share the installed dependency graph. Node resolves scoped imports to the same files the browser runtime serves. Templates can import public Clicky UI and Facet components and browser-compatible exports such as `@flanksource/icons/mi` without declaring them. Clicky UI supplies the version when both libraries expose a package. Use `--skip-modules` to render with the selected runtime while ignoring project dependencies. An explicit `--runtime` pins the selection. Otherwise Facet resolves compatible cache entries and the shipped runtime. With ordinary rendering, declare new packages in the project’s `package.json` so Facet can install them. Named runtimes also expose their template imports to `gavel edit --facet-runtime`.
 
 Custom compiled generations include the resolved lockfile, compiler implementation, target, ABI, requested exports and library inputs in their identity and validation. Changed library code publishes a new generation while existing readers retain the old one. Named runtime builds index each layer against its installed dependency graph before publication.
 
@@ -169,27 +169,15 @@ pnpm exec oxnode cli/scripts/preview-runtime.ts examples/office/LiveDiagram.tsx
 
 Open the printed URL and interrupt the command to stop the preview.
 
-Use `--dev` to test unpublished local Facet, Clicky UI and page-runtime compiler builds:
+To render with unpublished local Facet and Clicky UI sources, register the checkout as a linked runtime (see [Register a linked checkout](#register-a-linked-checkout)) and either make it the cache default or select it per command:
 
 ```sh
-facet --dev html Report.tsx --output report.html
-facet --dev serve --templates-dir examples
+facet runtime default ~/src/facet --link        # every render follows the checkout's builds
+facet runtime install ~/src/facet --link        # or register facet-link@<version> ...
+facet html Report.tsx --runtime facet-link@<version> --output report.html
 ```
 
-The CLI finds a Facet checkout in the current directory, an ancestor, a sibling named `facet`, or the CLI's own checkout. Set `FACET_PACKAGE_PATH=/absolute/path/to/facet` when using another layout. That checkout must link `node_modules/@flanksource/clicky-ui` and `node_modules/@flanksource/page-runtime` to local checkouts. Missing links or runtime/compiler artifacts fail explicitly. `--dev` requires local rendering and cannot be combined with `--facet-url` or `FACET_URL`.
-
-Build artifacts before the first dev render. From the Facet checkout with the usual sibling layout:
-
-```sh
-pnpm --dir ../clicky-ui/packages/page-runtime run build:builder
-pnpm --dir ../clicky-ui/packages/ui run build:artifacts
-pnpm run build:components
-pnpm run build:css
-pnpm run build:runtime
-pnpm exec oxnode cli/src/cli.ts --dev --skip-modules html examples/office/LiveDiagram.tsx --output .tmp/local-diagram.html
-```
-
-These artifact builds do not publish to npm or rebuild the installed runtime archive. `--dev` resolves the compiler directly from the local page-runtime checkout and compiles dependency closures against the linked libraries. Consumer dependencies remain available; adding `--skip-modules` ignores them while retaining local libraries. Development caches live under `dev/<checkout-hash>/` in the shared cache. The server bypasses rendered-response reuse in dev mode, and changed built-library inputs invalidate compiled closures. Rebuild the relevant artifacts after library or compiler edits and submit a new render; Clicky UI source hot reload and automatic Clicky UI/compiler builds are not provided by this flag.
+There is no separate development mode: `FACET_PACKAGE_PATH`, `FACET_DEV_ROOT` and `--dev` were removed, and the CLI ignores both variables.
 
 ## HTML exports
 
@@ -203,10 +191,10 @@ facet html Report.tsx --data report.json --bundle -o report.html
 
 `--inline` renders a static snapshot with inline styles. Use it with `--allow` to redact fields. `--bundle` emits live HTML and a sibling `report.js` containing the template and page runtime. Distribute both files together. Any external fonts or images the template itself references still need to be reachable.
 
-Facet automatically bundles live exports when the default runtime or the runtime selected by `--runtime` is local, linked, dirty, or lacks a published browser document runtime. This includes `--dev` and local package overrides. With a clean npm runtime, use `--runtime-origin` to link from another Facet server running the same package versions. Recipients must be able to reach that server.
+Facet automatically bundles live exports when the default runtime or the runtime selected by `--runtime` is local, linked, dirty, or lacks a published browser document runtime. This includes linked runtimes. With a clean npm runtime, use `--runtime-origin` to link from another Facet server running the same package versions. Recipients must be able to reach that server.
 
 ```sh
-facet --dev html Report.tsx --data report.json -o report.html
+facet html Report.tsx --runtime facet-link@<version> --data report.json -o report.html
 facet html Report.tsx --runtime facet --data report.json -o report.html
 ```
 
@@ -244,14 +232,14 @@ The CSS tab accepts plain CSS overrides for both runtimes, including HTML downlo
 
 **Download HTML** in Browser mode saves a snapshot with styles and image assets inlined. In either mode, **Render PDF** sends the template and PDF options to the server and displays the generated file in a PDF iframe. The server uses the configured `--pdf-renderer`, including `page-runtime` when selected. The preview includes the same pagination, headers and footers as the downloaded file.
 
-On localhost, leaving Runtime origin empty starts a separate loopback runtime origin automatically. Browser worker/frame assets are embedded with the CLI's playground assets. Normal mode serves the pinned browser package catalog and files from the installed rendering runtime, or from the runtime selected with `--runtime`. Additional dependencies can resolve through npm/unpkg. `--dev` serves immutable local Facet and Clicky UI build publications through the shared package-origin implementation, so testing unpublished libraries needs no npm release. Rebuild/publish local artifacts and restart serve to select a new local generation.
+On localhost, leaving Runtime origin empty starts a separate loopback runtime origin automatically. Browser worker/frame assets are embedded with the CLI's playground assets. Browser mode serves the published package catalog and files from the resolved runtime chain or the runtime selected with `--runtime`. A `facet-link` runtime can serve packages from its shipped snapshot. Additional dependencies can resolve through npm/unpkg. To test live Facet and Clicky UI checkout sources, export live HTML with `facet html Report.tsx --runtime facet-link@<version> --output report.html`.
 
 Build the linked page-runtime's browser assets before building this playground from source:
 
 ```sh
 pnpm --dir ../clicky-ui/packages/page-runtime run build --dev
 pnpm run build:playground
-pnpm exec oxnode cli/src/cli.ts --dev serve --templates-dir examples
+pnpm exec oxnode cli/src/cli.ts serve --templates-dir examples
 ```
 
 The linked libraries must already have successful build publications (`pnpm run build` in each owning checkout); `build:artifacts` alone does not publish a local generation. These are local filesystem publications, not npm releases. Installed page-runtime packages must include their built `static/*` exports.

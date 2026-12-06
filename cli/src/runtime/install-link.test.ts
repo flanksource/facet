@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installNamedRuntime } from './install-named.js';
 import { listNamedRuntimes, publishNamedRuntime } from './named.js';
 import { writePublishedRuntime } from '../../test/fixtures/published-runtime.js';
+import { runtimeStylesPath } from './compilation.js';
 
 const fixture = vi.hoisted(() => ({ shipped: '' }));
 vi.mock('./installed.js', () => ({ installedRuntime: async () => ({ root: fixture.shipped }) }));
@@ -100,14 +101,26 @@ beforeEach(() => {
   scratch = realpathSync(mkdtempSync(resolve('../.tmp/install-link-')));
   cache = join(scratch, 'cache');
   report = [];
-  vi.stubEnv('FACET_DEV_ROOT', '');
-  vi.stubEnv('FACET_PACKAGE_PATH', '');
   vi.stubEnv('FACET_CACHE_DIR', cache);
   createFixtures();
 });
 afterEach(() => { vi.unstubAllEnvs(); rmSync(scratch, { recursive: true, force: true }); });
 
 describe('facet runtime install --link', () => {
+  it('snapshots the Facet checkout stylesheet independently of the shipped runtime', async () => {
+    const checkoutStyles = join(facet, 'dist/styles.css');
+    const shippedStyles = join(fixture.shipped, 'node_modules/@flanksource/facet/dist/styles.css');
+    write(checkoutStyles, '.checkout { color: red; }');
+    write(shippedStyles, '.shipped { color: blue; }');
+
+    const installed = await install(facet);
+    write(checkoutStyles, '.checkout { color: green; }');
+
+    expect([readFileSync(runtimeStylesPath(installed.root), 'utf8'), readFileSync(shippedStyles, 'utf8')]).toEqual([
+      '.checkout { color: red; }', '.shipped { color: blue; }',
+    ]);
+  });
+
   it('registers a facet-link runtime whose manifest links the Clicky UI and Facet checkouts', async () => {
     const installed = await install(facet);
     const manifest = readJson(join(installed.root, 'facet-runtime.json'));

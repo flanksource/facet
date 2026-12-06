@@ -51,7 +51,7 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
   if (themeWorkspace && config.skipModules) throw new Error('--themes-dir requires project modules; omit --skip-modules');
   let htmlRuntime: ReturnType<typeof documentRuntime> | undefined;
 
-  if (config.skipModules && !process.env.FACET_DEV_ROOT) {
+  if (config.skipModules) {
     await installedRuntime();
   }
 

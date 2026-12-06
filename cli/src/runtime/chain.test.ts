@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writePublishedRuntime, type PublishedRuntimeOptions } from '../../test/fixtures/published-runtime.js';
-import { loadRuntimeChain, resolveRuntimeChain, type RuntimeChain } from './chain.js';
+import { activeRuntimeIdentity, loadRuntimeChain, resolveRuntimeChain, withRuntimeChain, type RuntimeChain } from './chain.js';
 import { setDefaultRuntime } from './default.js';
 import { clicky, facet } from './layers.js';
 import { publishNamedRuntime } from './named.js';
+
+vi.mock('./installed.js', () => ({ installedRuntime: async () => ({ root: bundled }) }));
 
 let scratch: string;
 let cache: string;
@@ -16,8 +18,12 @@ beforeEach(() => {
   cache = join(scratch, 'cache');
   bundled = join(scratch, 'bundled');
   writePublishedRuntime(bundled, { clickyRange: '^1.0.0', tools: { vite: '8.0.0' } });
+  vi.stubEnv('FACET_CACHE_DIR', cache);
 });
-afterEach(() => rmSync(scratch, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 const publish = (options: { name: 'facet' | 'clicky-ui'; version: string; store?: string } & PublishedRuntimeOptions) => publishNamedRuntime({
   cache: options.store ?? cache, name: options.name, version: options.version,
@@ -30,6 +36,18 @@ const publish = (options: { name: 'facet' | 'clicky-ui'; version: string; store?
 
 const resolveChain = () => resolveRuntimeChain({ cache, bundled });
 const summary = (chain: RuntimeChain) => chain.links.map(link => `${link.library}@${link.version} ${link.source}${link.mode ? `:${link.mode}` : ''}`);
+
+it('pins the same default runtime for the cache key and rendering until the request finishes', async () => {
+  const before = await activeRuntimeIdentity();
+  await withRuntimeChain(async () => {
+    const cacheKey = await activeRuntimeIdentity();
+    await publish({ name: 'facet', version: '2.0.0', clickyRange: '^1.0.0' });
+    await setDefaultRuntime({ source: 'facet', cache });
+
+    expect({ cacheKey, renderChain: (await resolveRuntimeChain()).id }).toEqual({ cacheKey: before, renderChain: before });
+  });
+  expect(await activeRuntimeIdentity()).not.toBe(before);
+});
 
 describe('resolveRuntimeChain', () => {
   it('uses the bundled runtime for both libraries when the cache has nothing else', async () => {

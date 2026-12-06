@@ -10,7 +10,7 @@ import { selfExecBase } from '../utils/self-exec.js';
 import { join, resolve } from 'path';
 import { copyFileSync, writeFileSync, readFileSync, mkdtempSync, rmSync, symlinkSync, lstatSync, readlinkSync } from 'fs';
 import { Logger } from '../utils/logger.js';
-import { FacetDirectory, resolveFacetPackageOverride } from '../builders/facet-directory.js';
+import { FacetDirectory } from '../builders/facet-directory.js';
 import { readRemarkFrontmatter } from '../utils/frontmatter.js';
 import type { RedactPolicy } from '../builders/remark-config.js';
 import { RenderProfiler, RenderTimings } from '../utils/performance.js';
@@ -19,15 +19,12 @@ import { VERSION } from '../version-generated.js';
 import { runPersistentSsrLoader } from './ssr-pool.js';
 import { installModules } from '../runtime/install.js';
 import { ensureEnvironment } from '../runtime/environment.js';
-import { installedRuntime, installedRuntimePayload } from '../runtime/installed.js';
-import { payloadSatisfies } from '../runtime/payload.js';
-import { compilationWorkspace, runtimeCacheRoot } from '../runtime/workspace.js';
+import { installedRuntimePayload } from '../runtime/installed.js';
+import { compilationWorkspace, sharedRuntimeCacheRoot } from '../runtime/workspace.js';
 import { spawnLowPriority } from '../utils/subprocess-priority.js';
 import { AbortLock } from '../utils/abort-lock.js';
-import { compileEnvironment, loadPublishedRuntime } from '../runtime/compilation.js';
-import { pathToFileURL } from 'node:url';
+import { loadPublishedRuntime } from '../runtime/compilation.js';
 import { assetPath } from '../utils/assets.js';
-import { devRuntimeManifest } from '../runtime/dev.js';
 import { readRuntimeSourceLinks } from '../runtime/link-build.js';
 import { selectedRuntime } from '../runtime/named.js';
 import { checkProjectPeers, inheritModules, unpackLayerManifest } from '../runtime/layers.js';
@@ -88,53 +85,36 @@ export async function prepareModules(
       linkRuntime(facetRoot, { ...compiled, sourceLinks: linkSources && selected.links ? readRuntimeSourceLinks(selected.links) : undefined });
       return;
     }
-    const manifest = devRuntimeManifest(JSON.parse(readFileSync(join(facetRoot, 'package.json'), 'utf8')));
-    writeFileSync(join(facetRoot, 'package.json'), JSON.stringify(manifest, null, 2));
-    const override = resolveFacetPackageOverride();
-    if (!process.env.FACET_DEV_ROOT && (skipModules || !override)) {
-      const chain = await resolveRuntimeChain();
-      for (const notice of chain.notices) warnOnce(logger, notice);
-      logger.debug(`Rendering with ${chain.label}`);
-      const base = loadRuntimeChain(chain);
-      const extra = unpackLayerManifest(manifest, { ...installedRuntimePayload().versions, ...base.graph.versions }, line => logger.debug(line));
-      const compiled = { ...base, pinned: skipModules ? chain.label : undefined, compiledCache: join(runtimeCacheRoot(), 'compiled') };
-      if (skipModules || !Object.keys(extra.dependencies as object).length) {
-        linkRuntime(facetRoot, compiled);
-        return;
-      }
-      const extension = await ensureEnvironment({
-        cacheRoot: runtimeCacheRoot(), manifest: extra, npmrc: readFileSync(join(facetRoot, '.npmrc'), 'utf8'), logger,
-        baseIdentity: chain.id, invalidate: clearCache,
-        install: async root => {
-          const version = await installModules(root, { logger, nodeLinker: 'isolated' });
-          checkProjectPeers(root, Object.keys(extra.dependencies as object), base.graph.versions);
-          inheritModules(base.root, root);
-          return version;
-        },
-      });
-      linkRuntime(facetRoot, { ...compiled, ...extension });
+    // One path: the published runtime chain (cache defaults, linked or installed, else the bundled runtime). Local
+    // Facet and Clicky UI sources reach it as linked runtimes (`facet runtime default <checkout> --link`).
+    const manifest = JSON.parse(readFileSync(join(facetRoot, 'package.json'), 'utf8')) as Record<string, unknown>;
+    const chain = await resolveRuntimeChain();
+    for (const notice of chain.notices) warnOnce(logger, notice);
+    logger.debug(`Rendering with ${chain.label}`);
+    const base = loadRuntimeChain(chain);
+    const extra = unpackLayerManifest(manifest, { ...installedRuntimePayload().versions, ...base.graph.versions }, line => logger.debug(line));
+    const compiled = { ...base, pinned: skipModules ? chain.label : undefined, compiledCache: join(sharedRuntimeCacheRoot(), 'compiled') };
+    if (skipModules || !Object.keys(extra.dependencies as object).length) {
+      linkRuntime(facetRoot, compiled);
       return;
     }
-    const useInstalled = !process.env.FACET_DEV_ROOT && (skipModules || (!override && payloadSatisfies(installedRuntimePayload(), manifest)));
-    const runtime = await (useInstalled ? installedRuntime() : ensureEnvironment({
-      cacheRoot: runtimeCacheRoot(),
-      manifest,
-      npmrc: readFileSync(join(facetRoot, '.npmrc'), 'utf8'),
-      logger,
-      install: root => installModules(root, { logger }),
-      invalidate: clearCache,
-    }));
-    logger.debug(`Selected ${useInstalled ? 'installed' : 'cached dependency'} runtime ${runtime.identity} at ${runtime.root}`);
-    linkRuntime(facetRoot, await compileEnvironment(runtime));
+    const extension = await ensureEnvironment({
+      cacheRoot: sharedRuntimeCacheRoot(), manifest: extra, npmrc: readFileSync(join(facetRoot, '.npmrc'), 'utf8'), logger,
+      baseIdentity: chain.id, invalidate: clearCache,
+      install: async root => {
+        const version = await installModules(root, { logger, nodeLinker: 'isolated' });
+        checkProjectPeers(root, Object.keys(extra.dependencies as object), base.graph.versions);
+        inheritModules(base.root, root);
+        return version;
+      },
+    });
+    linkRuntime(facetRoot, { ...compiled, ...extension });
   } finally { rmSync(join(facetRoot, '.npmrc'), { force: true }); }
 }
 
-function linkRuntime(facetRoot: string, runtime: { compiler?: string; nodeModules: string; sourceLinks?: ReturnType<typeof readRuntimeSourceLinks> }): void {
+function linkRuntime(facetRoot: string, runtime: { nodeModules: string; stylesPath: string; sourceLinks?: ReturnType<typeof readRuntimeSourceLinks> }): void {
   writeFileSync(join(facetRoot, 'runtime.json'), JSON.stringify(runtime));
-  const plugin = readFileSync(assetPath('facet-runtime.mjs'), 'utf8');
-  writeFileSync(join(facetRoot, 'facet-runtime.mjs'), runtime.compiler
-    ? plugin.replace("'__FACET_RUNTIME_COMPILER__'", JSON.stringify(pathToFileURL(runtime.compiler).href))
-    : plugin);
+  copyFileSync(assetPath('facet-runtime.mjs'), join(facetRoot, 'facet-runtime.mjs'));
   const modules = join(facetRoot, 'node_modules');
   try {
     if (!lstatSync(modules).isSymbolicLink()) throw new Error(`Expected a runtime dependency link at ${modules}`);
