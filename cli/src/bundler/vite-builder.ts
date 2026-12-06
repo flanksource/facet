@@ -112,7 +112,7 @@ export async function prepareModules(
   } finally { rmSync(join(facetRoot, '.npmrc'), { force: true }); }
 }
 
-function linkRuntime(facetRoot: string, runtime: { nodeModules: string; sourceLinks?: ReturnType<typeof readRuntimeSourceLinks> }): void {
+function linkRuntime(facetRoot: string, runtime: { nodeModules: string; stylesPath: string; sourceLinks?: ReturnType<typeof readRuntimeSourceLinks> }): void {
   writeFileSync(join(facetRoot, 'runtime.json'), JSON.stringify(runtime));
   copyFileSync(assetPath('facet-runtime.mjs'), join(facetRoot, 'facet-runtime.mjs'));
   const modules = join(facetRoot, 'node_modules');

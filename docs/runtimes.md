@@ -108,7 +108,7 @@ The first command copies the runtime, so the registered runtime remains usable i
 
 ### Register a linked checkout
 
-`--link` registers a Facet checkout as a linked runtime that behaves like a pnpm workspace link. Previews load Facet and the Clicky UI checkout linked at `node_modules/@flanksource/clicky-ui` straight from their source, compiled in the browser by the page-runtime developer library links, so source edits need no rebuild. The source must be a Facet checkout with Clicky UI and page-runtime checkouts linked into its `node_modules`; the shipped `facet` and `clicky-ui` names cannot be linked.
+`--link` registers a Facet checkout and the Clicky UI checkout linked at `node_modules/@flanksource/clicky-ui`. Live HTML exports that select this runtime can load source directly from those checkouts. The Playground's Browser preview reads the published browser package snapshot. Use a Facet checkout with local Clicky UI and page-runtime checkouts linked into its `node_modules`.
 
 Build both libraries and generate the Clicky UI icons first. The command fails with the exact command to run when an artifact is missing.
 
@@ -120,7 +120,7 @@ facet runtime install ~/src/facet --link
 
 Installing builds the Clicky UI link, then the Facet link on top of Clicky UI's runtime fragment, writing `dist/runtime/link.json` in each checkout. Link entries are derived from each `package.json` `exports` map: every browser JavaScript export under `dist` is mapped to the same path under `src`. Exports without source, such as generated style bundles, stay on the checkout's `dist` and are reported on stderr. Clicky UI's `__CLICKY_COMMIT__`, `__CLICKY_TAG__`, `__CLICKY_DATE__` and `__CLICKY_DIRTY__` constants come from its Git checkout.
 
-The runtime is named `<package>-link` (`facet-link`) at the checkout's package version and snapshots the shipped runtime's browser packages, so third-party dependencies and a published fallback remain available. Its `facet-runtime.json` records the linked checkouts, base library first:
+The runtime is named `<package>-link` (`facet-link`) at the checkout's package version. It snapshots the shipped runtime's browser packages and the Facet checkout's built stylesheet. Its `facet-runtime.json` records the linked checkouts, base library first:
 
 ```json
 "links": [
@@ -155,7 +155,7 @@ The tracked verification fixture covers cache identity and concurrency, independ
 gavel fixtures cli/test/runtime-cache.fixture.yaml
 ```
 
-Node SSR and browser rendering share the installed dependency graph. Node resolves scoped imports to the same files the browser runtime serves. Templates can import public Clicky UI and Facet components and browser-compatible exports such as `@flanksource/icons/mi` without declaring them. Clicky UI supplies the version when both libraries expose a package. Use `--skip-modules` to render exclusively with the shipped runtime. With ordinary rendering, declare new packages in the project’s `package.json` so Facet can install them. Named runtimes also expose their template imports to `gavel edit --facet-runtime`.
+Node SSR and browser rendering share the installed dependency graph. Node resolves scoped imports to the same files the browser runtime serves. Templates can import public Clicky UI and Facet components and browser-compatible exports such as `@flanksource/icons/mi` without declaring them. Clicky UI supplies the version when both libraries expose a package. Use `--skip-modules` to render with the selected runtime while ignoring project dependencies. An explicit `--runtime` pins the selection. Otherwise Facet resolves compatible cache entries and the shipped runtime. With ordinary rendering, declare new packages in the project’s `package.json` so Facet can install them. Named runtimes also expose their template imports to `gavel edit --facet-runtime`.
 
 Custom compiled generations include the resolved lockfile, compiler implementation, target, ABI, requested exports and library inputs in their identity and validation. Changed library code publishes a new generation while existing readers retain the old one. Named runtime builds index each layer against its installed dependency graph before publication.
 
@@ -232,7 +232,7 @@ The CSS tab accepts plain CSS overrides for both runtimes, including HTML downlo
 
 **Download HTML** in Browser mode saves a snapshot with styles and image assets inlined. In either mode, **Render PDF** sends the template and PDF options to the server and displays the generated file in a PDF iframe. The server uses the configured `--pdf-renderer`, including `page-runtime` when selected. The preview includes the same pagination, headers and footers as the downloaded file.
 
-On localhost, leaving Runtime origin empty starts a separate loopback runtime origin automatically. Browser worker/frame assets are embedded with the CLI's playground assets. Normal mode serves the pinned browser package catalog and files from the installed rendering runtime, or from the runtime selected with `--runtime`. Additional dependencies can resolve through npm/unpkg. A linked runtime (a linked cache default, or `--runtime facet-link@<version>`) serves the local Facet and Clicky UI checkouts, so testing unpublished libraries needs no npm release.
+On localhost, leaving Runtime origin empty starts a separate loopback runtime origin automatically. Browser worker/frame assets are embedded with the CLI's playground assets. Browser mode serves the published package catalog and files from the resolved runtime chain or the runtime selected with `--runtime`. A `facet-link` runtime can serve packages from its shipped snapshot. Additional dependencies can resolve through npm/unpkg. To test live Facet and Clicky UI checkout sources, export live HTML with `facet html Report.tsx --runtime facet-link@<version> --output report.html`.
 
 Build the linked page-runtime's browser assets before building this playground from source:
 

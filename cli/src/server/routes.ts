@@ -32,7 +32,7 @@ import { computeCacheKey, RenderCache } from './render-cache.js';
 import { RenderProgress } from './render-stream.js';
 import { parseRenderRequest, validateRequestModuleMode, type ParsedRenderRequest } from './request.js';
 import { VERSION } from '../version-generated.js';
-import { activeRuntimeIdentity } from '../runtime/chain.js';
+import { activeRuntimeIdentity, withRuntimeChain } from '../runtime/chain.js';
 import type { S3Uploader } from './s3.js';
 import type { TemplateInfo } from './templates.js';
 import type { WorkerPool } from './worker-pool.js';
@@ -146,7 +146,9 @@ export async function handleRender(
   const timer = setTimeout(() => timeout.abort(new RenderError('RENDER_TIMEOUT', `Render timed out after ${renderTimeout}ms`, 504)), renderTimeout);
 
   try {
-    return addServerTiming(await waitForAbortable(doRender({ parsed, config, pool, templates, cache, s3, logger, timings, signal }), signal), timings);
+    signal.throwIfAborted();
+    const render = withRuntimeChain(() => doRender({ parsed, config, pool, templates, cache, s3, logger, timings, signal }));
+    return addServerTiming(await waitForAbortable(render, signal), timings);
   } catch (error) {
     return addServerTiming(errorResponse(error), timings);
   } finally {
@@ -187,26 +189,6 @@ export function handleRenderStream(
       return;
     }
 
-    const pageRuntime = config.pdfRenderer === 'page-runtime' && parsed.format === 'pdf';
-    const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
-    const cacheable = isCacheable(parsed);
-    const lookupStartedAt = performance.now();
-    const cached = cacheable && !pageRuntime ? cache.get(cacheKey) : undefined;
-    if (cached) {
-      timings.record('cache-hit', performance.now() - lookupStartedAt);
-      progress.emit('done', 'Cache hit');
-      const resultUrl = `/results/${cacheKey}`;
-      const metadata = renderContentTypeMetadata(cached.contentType);
-      progress.emitResult(
-        cached.contentType,
-        metadata.binary ? '' : cached.data.toString('utf-8'),
-        resultUrl,
-        timings.entries(),
-      );
-      progress.close();
-      return;
-    }
-
     const renderTimeout = parsed.timeoutMs ?? config.renderTimeout;
     const deadline = new AbortController();
     const signal = AbortSignal.any([deadline.signal, request.signal]);
@@ -217,38 +199,48 @@ export function handleRenderStream(
     }, renderTimeout);
 
     try {
-      if (pageRuntime) {
-        const result = await renderPageRuntimePDF({ parsed, config, pool, templates, cache, logger, progress, timings, signal, resultKey: key => cacheable ? key : freshResultKey() });
+      await withRuntimeChain(async () => {
         signal.throwIfAborted();
-        progress.emitResult('application/pdf', '', `/results/${result.key}`, timings.entries());
-        progress.emit('done', 'Render complete');
-        return;
-      }
-      const result = await doRenderStreamed({
-        parsed,
-        config,
-        pool,
-        templates,
-        s3,
-        logger,
-        progress,
-        timings,
-        signal,
-      });
-      clearTimeout(timeout);
+        const pageRuntime = config.pdfRenderer === 'page-runtime' && parsed.format === 'pdf';
+        const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
+        const cacheable = isCacheable(parsed);
+        const lookupStartedAt = performance.now();
+        const cached = cacheable && !pageRuntime ? cache.get(cacheKey) : undefined;
+        if (cached) {
+          timings.record('cache-hit', performance.now() - lookupStartedAt);
+          progress.emit('done', 'Cache hit');
+          const metadata = renderContentTypeMetadata(cached.contentType);
+          progress.emitResult(
+            cached.contentType,
+            metadata.binary ? '' : cached.data.toString('utf-8'),
+            `/results/${cacheKey}`,
+            timings.entries(),
+          );
+          return;
+        }
 
-      const data = typeof result.content === 'string'
-        ? Buffer.from(result.content)
-        : Buffer.from(result.content);
-      const storageKey = parsed.htmlMode === 'linked' ? undefined : cacheable ? cacheKey : freshResultKey();
-      if (storageKey) cache.set(storageKey, result.metadata.contentType, data);
-      progress.emitResult(
-        result.metadata.contentType,
-        result.metadata.binary ? '' : data.toString('utf-8'),
-        storageKey ? `/results/${storageKey}` : '',
-        timings.entries(),
-      );
-      progress.emit('done', 'Render complete');
+        if (pageRuntime) {
+          const result = await renderPageRuntimePDF({ parsed, config, pool, templates, cache, logger, progress, timings, signal, resultKey: key => cacheable ? key : freshResultKey() });
+          signal.throwIfAborted();
+          progress.emitResult('application/pdf', '', `/results/${result.key}`, timings.entries());
+          progress.emit('done', 'Render complete');
+          return;
+        }
+        const result = await doRenderStreamed({ parsed, config, pool, templates, s3, logger, progress, timings, signal });
+        signal.throwIfAborted();
+        const data = typeof result.content === 'string'
+          ? Buffer.from(result.content)
+          : Buffer.from(result.content);
+        const storageKey = parsed.htmlMode === 'linked' ? undefined : cacheable ? cacheKey : freshResultKey();
+        if (storageKey) cache.set(storageKey, result.metadata.contentType, data);
+        progress.emitResult(
+          result.metadata.contentType,
+          result.metadata.binary ? '' : data.toString('utf-8'),
+          storageKey ? `/results/${storageKey}` : '',
+          timings.entries(),
+        );
+        progress.emit('done', 'Render complete');
+      });
     } catch (error) {
       if (signal.aborted) return;
       clearTimeout(timeout);

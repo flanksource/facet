@@ -880,8 +880,9 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
    * Copy embedded styles.css to .facet/src/
    */
   copyStylesCss(): void {
-    const runtime = join(this.facetRoot, 'runtime.json');
-    const graph = existsSync(runtime) ? JSON.parse(readFileSync(runtime, 'utf8')).graph : undefined;
+    const manifest = join(this.facetRoot, 'runtime.json');
+    const runtime = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : undefined;
+    const graph = runtime?.graph;
     let stylesheet = pageStyles.entry;
     if (graph) {
       const modulePath = (name: string) => {
@@ -893,7 +894,7 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
       writeFileSync(join(this.facetRoot, 'facet-font-scale.mjs'), `export { facetFontScale as default } from ${modulePath('page-styles')};\n`);
     }
     const installedStyles = join(this.facetRoot, 'node_modules/@flanksource/facet/dist/styles.css');
-    const stylesPath = existsSync(installedStyles) ? installedStyles : assetPath('styles.css');
+    const stylesPath = runtime?.stylesPath ?? (existsSync(installedStyles) ? installedStyles : assetPath('styles.css'));
     writeFileSync(
       join(this.facetRoot, 'facet.css'),
       cascadeOrder(['components', 'facet', ...(this.theme && this.theme !== 'facet' ? [this.theme] : [])]) + '\n' + wrapFacetStylesInLayer(readFileSync(stylesPath, 'utf-8')),

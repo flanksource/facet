@@ -6,7 +6,10 @@ import { RenderCache } from './render-cache.js';
 import { WorkerPool } from './worker-pool.js';
 
 const state = vi.hoisted(() => ({ message: 'first build', runtime: 'chain-a' }));
-vi.mock('../runtime/chain.js', () => ({ activeRuntimeIdentity: async () => state.runtime }));
+vi.mock('../runtime/chain.js', () => ({
+  activeRuntimeIdentity: async () => state.runtime,
+  withRuntimeChain: async (render: () => Promise<unknown>) => render(),
+}));
 vi.mock('./render-pipeline.js', () => ({
   cleanupTempDir: vi.fn(),
   injectHeaderFooter: async ({ html }: { html: string }) => html,

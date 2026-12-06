@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compare, satisfies, valid } from 'semver';
@@ -9,6 +10,7 @@ import { clicky, facet, readRuntimeLayers } from './layers.js';
 import { listNamedRuntimes, openNamedRuntime, selectedRuntime, type NamedRuntime } from './named.js';
 import { linkRuntimeModules, readPublishedGraph, type RuntimeRoot } from './published-graph.js';
 import { sharedRuntimeCacheRoot } from './workspace.js';
+import { runtimeStylesPath } from './compilation.js';
 
 export interface ChainLink {
   library: RuntimeLibraryName;
@@ -24,7 +26,7 @@ export interface RuntimeChain {
   /** Changes whenever any runtime in the chain is replaced, including each new build of a linked checkout. */
   id: string;
   /** Facet first, then Clicky UI. */
-  links: ChainLink[];
+  links: [ChainLink, ChainLink];
   /** Base first, as `readPublishedGraph` composes them; the bundled runtime always takes part, for tools. */
   roots: RuntimeRoot[];
   /** The runtime the CLI resolves its tools from: always the bundled one. */
@@ -33,6 +35,8 @@ export interface RuntimeChain {
   notices: string[];
   label: string;
 }
+
+const renderChain = new AsyncLocalStorage<RuntimeChain>();
 
 // One lease per runtime build for the life of the process, however often a long-lived server resolves it.
 const leases = new Map<string, () => void>();
@@ -109,9 +113,11 @@ function clickyRequirement(link: ChainLink): Requirement | undefined {
 }
 
 /** Resolves which runtime provides Facet and which provides Clicky UI for this render. */
-export async function resolveRuntimeChain(options: { cache?: string; bundled?: string } = {}): Promise<RuntimeChain> {
-  const cache = options.cache ?? sharedRuntimeCacheRoot();
-  const bundled = realpathSync(options.bundled ?? (await installedRuntime()).root);
+export async function resolveRuntimeChain(options?: { cache?: string; bundled?: string }): Promise<RuntimeChain> {
+  const pinned = renderChain.getStore();
+  if (pinned && !options) return pinned;
+  const cache = options?.cache ?? sharedRuntimeCacheRoot();
+  const bundled = realpathSync(options?.bundled ?? (await installedRuntime()).root);
   const notices: string[] = [];
   const facetLink = await pickLibrary({ library: 'facet', cache, bundled, notices });
   const clickyLink = await pickLibrary({ library: 'clicky-ui', requirement: clickyRequirement(facetLink), cache, bundled, notices });
@@ -122,7 +128,7 @@ export async function resolveRuntimeChain(options: { cache?: string; bundled?: s
     else roots.push({ directory: link.root, libraries: [runtimeLibraryPackages[link.library]] });
   }
   if (!roots.some(root => root.directory === bundled)) roots.push({ directory: bundled, libraries: [] });
-  const links = [facetLink, clickyLink];
+  const links: RuntimeChain['links'] = [facetLink, clickyLink];
   const id = createHash('sha256').update(JSON.stringify({ contract: RUNTIME_CONTRACT, roots, tools: bundled })).digest('hex');
   const label = links.map(link => `${link.library}@${link.version} (${link.source === 'default' ? `cache default, ${link.mode === 'link' ? 'linked' : 'installed'}` : link.source === 'store' ? 'cache' : 'bundled'})`).join(' + ');
   return { id, links, roots, tools: bundled, notices, label };
@@ -132,6 +138,11 @@ export async function resolveRuntimeChain(options: { cache?: string; bundled?: s
 export async function activeRuntimeIdentity(): Promise<string> {
   const selected = selectedRuntime();
   return selected ? selected.root : (await resolveRuntimeChain()).id;
+}
+
+export async function withRuntimeChain<T>(render: () => Promise<T>): Promise<T> {
+  if (selectedRuntime() || renderChain.getStore()) return render();
+  return renderChain.run(await resolveRuntimeChain(), render);
 }
 
 /**
@@ -157,5 +168,5 @@ export function loadRuntimeChain(chain: RuntimeChain, cache = sharedRuntimeCache
     const manifest = join(directory, 'package.json');
     return existsSync(manifest) ? Object.keys((JSON.parse(readFileSync(manifest, 'utf8')) as { dependencies?: object }).dependencies ?? {}) : [];
   }))].filter(name => !Object.hasOwn(graph.versions, name));
-  return { root, nodeModules: join(root, 'node_modules'), compiledCache: root, graph, ssrPackages };
+  return { root, nodeModules: join(root, 'node_modules'), compiledCache: root, graph, ssrPackages, stylesPath: runtimeStylesPath(chain.links[0].root) };
 }

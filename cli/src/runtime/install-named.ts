@@ -12,6 +12,7 @@ import { buildCheckoutLinks, loadLinkBuilder } from './link-build.js';
 import { openNamedRuntime, publishNamedRuntime, runtimeArtifactBuiltAt, type NamedRuntime } from './named.js';
 import { sharedRuntimeCacheRoot } from './workspace.js';
 import { validateRuntimeFiles } from './published-graph.js';
+import { facetStylesFile } from './compilation.js';
 
 const localMetadata = ['facet-runtime.json', '.leases', '.npmrc', '.runtime-ready.json'];
 
@@ -26,6 +27,7 @@ async function installLinkedRuntime(options: { source: string; report?: ((line: 
     cache: sharedRuntimeCacheRoot(), name: `${name.replace(/^@[^/]+\//, '')}-link`, version, git: await readBuildGit(runtime.facetRoot), links,
     prepare: async root => {
       snapshotTree(shipped.root, root, { exclude: localMetadata });
+      copyFileSync(join(runtime.facetRoot, 'dist/styles.css'), join(root, facetStylesFile));
       return layers.browserPackages;
     },
   });
