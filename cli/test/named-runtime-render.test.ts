@@ -28,7 +28,7 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     writeFileSync(join(checkout, 'Age.tsx'), 'export function Age() { return "linked source marker"; }');
     writeFileSync(join(checkout, 'link.json'), JSON.stringify({ link: 2, library: '@flanksource/facet', entries: { '@flanksource/facet/Age': 'Age.tsx' }, defines: {} }));
     const links = [{ id: 'facet', library: '@flanksource/facet', checkout, build: 'link.json' }];
-    const runtime = await publishNamedRuntime({ cache: join(root, 'seed'), name: 'test-runtime', version: 'demo', links, prepare: async destination => {
+    const prepare = async (destination: string) => {
       cpSync(source.root, destination, { recursive: true, verbatimSymlinks: true });
       rmSync(join(destination, 'page-runtime', 'node'), { recursive: true, force: true });
       rmSync(join(destination, 'node_modules', '@flanksource', 'page-runtime-build'), { recursive: true, force: true });
@@ -37,7 +37,11 @@ test('pinned rendering consumes the prepared artifacts without a package manager
       manifest.dependencies['@flanksource/facet'] = 'file:./package-snapshots/facet.tgz';
       writeFileSync(path, JSON.stringify(manifest));
       return {};
-    } });
+    };
+    // A linked runtime references its checkouts and cannot be copied, so it is published straight into the CLI's
+    // cache; an unlinked one is copied in with `runtime install` and its source removed to prove the copy stands alone.
+    await publishNamedRuntime({ cache, name: 'test-runtime', version: 'demo', links, prepare });
+    const copied = await publishNamedRuntime({ cache: join(root, 'seed'), name: 'test-copy', version: 'demo', prepare });
     buildPackage({ version: payload.facetVersion, repoRoot, outDir: install, templateDir: join(repoRoot, 'cli/npm/facet-cli'), bundlePath: join(repoRoot, 'cli/dist-sea/cli.cjs') });
     symlinkSync(join(repoRoot, 'cli/node_modules'), join(install, 'node_modules'), 'dir');
     mkdirSync(project);
@@ -49,8 +53,8 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     writeFileSync(join(project, 'package.json'), '{"dependencies":{"missing-runtime-example":"*"}}');
     const env = { ...process.env, FACET_CACHE_DIR: cache, PATH: `${bin}${delimiter}${process.env.PATH}`, npm_config_registry: 'http://127.0.0.1:9' };
     const cli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env });
-    const installed = (await cli(['runtime', 'install', runtime.root])).stdout.trim();
-    rmSync(runtime.root, { recursive: true });
+    const installed = (await cli(['runtime', 'install', copied.root])).stdout.trim();
+    rmSync(copied.root, { recursive: true });
     await expect(cli(['html', 'Missing.tsx', '--runtime', 'test-runtime', '--inline', '-o', join(root, 'missing.html')]))
       .rejects.toThrow('import missing-runtime-example is absent from Facet runtime test-runtime@demo');
     for (const [index, selector] of ['test-runtime@demo', installed].entries()) {
@@ -78,7 +82,7 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     }
     const { stdout: selectors } = await installedCli(['runtime', 'list', '--selectors']);
     expect(selectors.trim().split('\n')).toEqual([
-      `clicky-ui@${payload.versions['@flanksource/clicky-ui']}`, `facet@${payload.facetVersion}`, 'test-runtime@demo',
+      `clicky-ui@${payload.versions['@flanksource/clicky-ui']}`, `facet@${payload.facetVersion}`, 'test-copy@demo', 'test-runtime@demo',
     ]);
     for (const [index, flags] of [[], ['--skip-modules']].entries()) {
       const output = join(root, `installed-${index}.html`);

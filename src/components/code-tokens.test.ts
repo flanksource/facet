@@ -104,6 +104,9 @@ describe('tokenizeCode', () => {
     ['a full-line comment', '# helm install', [['comment', '# helm install']]],
     ['a single-quoted string with a # inside', "echo 'a # b'", [['function', 'echo'], ['string', "'a # b'"]]],
     ['a # inside a word, which is not a comment', 'echo a#b', [['function', 'echo']]],
+    ['a comment right after an operator, so its apostrophe cannot swallow the next command', "echo ok;# don't run this\nkubectl get pods", [
+      ['function', 'echo'], ['punctuation', ';'], ['comment', "# don't run this"], ['function', 'kubectl'], ['variable', 'get'],
+    ]],
     ['a negative number, which is not a flag', 'git reset -1', [['function', 'git'], ['variable', 'reset']]],
     ['any command in command position, but not its arguments', 'tee build', [['function', 'tee']]],
     ['commands after pipes and &&, variables and redirections', 'FOO=1 make build | tee out.log && echo "$HOME" ${X} $1 2>&1', [
@@ -129,6 +132,13 @@ describe('tokenizeCode', () => {
     ['shell', "echo 'q'"],
   ])('reproduces the %s source exactly when its tokens are joined', (language, source) => {
     expect(tokenizeCode(source, language).map((token) => token.text).join('')).toBe(source);
+  });
+
+  it('tokenizes unterminated bracketed identifiers in linear time', () => {
+    const source = '[A'.repeat(20000);
+    const started = Date.now();
+    expect(tokenizeCode(source, 'sql').map((token) => token.text).join('')).toBe(source);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('leaves languages it does not know as one plain token', () => {

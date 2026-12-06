@@ -1,7 +1,33 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import { snapshotTree, staticScriptExports, unpackLayerManifest } from './layers.js';
+
+test.each([
+  ['copy', copyFileSync],
+  ['link', linkSync],
+])('snapshotTree (%s mode) rebases absolute symlinks inside the tree onto the copy and keeps relative and outside links', (_mode, copyFile) => {
+  const scratch = resolve(import.meta.dirname, '../../../.tmp');
+  mkdirSync(scratch, { recursive: true });
+  const root = realpathSync(mkdtempSync(join(scratch, 'runtime-snapshot-')));
+  try {
+    const source = join(root, 'source');
+    const dest = join(root, 'dest');
+    mkdirSync(join(source, 'pkg/dist'), { recursive: true });
+    mkdirSync(join(source, 'links'), { recursive: true });
+    writeFileSync(join(source, 'pkg/dist/index.js'), 'export {}');
+    symlinkSync(join(source, 'pkg'), join(source, 'links/absolute'), 'dir');
+    symlinkSync('../pkg', join(source, 'links/relative'), 'dir');
+    symlinkSync(root, join(source, 'links/outside'), 'dir');
+    snapshotTree(source, dest, { copyFile });
+    const target = (name: string) => readlinkSync(join(dest, 'links', name));
+    expect({ absolute: target('absolute'), relative: target('relative'), outside: target('outside') }).toEqual({ absolute: '../pkg', relative: '../pkg', outside: root });
+    expect(isAbsolute(target('absolute'))).toBe(false);
+    expect(readFileSync(join(dest, 'links/absolute/dist/index.js'), 'utf8')).toBe('export {}');
+    rmSync(source, { recursive: true });
+    expect(realpathSync(join(dest, 'links/absolute'))).toBe(join(dest, 'pkg'));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 test('drops project dependencies and override rules owned by the base layer', () => {
   const versions = { '@example/shared': '1.1.0', react: '18.3.1' };

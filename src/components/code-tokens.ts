@@ -228,7 +228,7 @@ const SQL_NAME_PREFIXES = words('if not exists only lateral');
 // Comment | string (optionally N/E/X/B-prefixed) | quoted or bracketed identifier |
 // dollar-quoted body | number | word | punctuation.
 // Unterminated strings, comments and dollar bodies run to the end of input.
-const SQL_TOKEN = /(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|((?:\b[NnEeXxBb])?'(?:[^']|'')*(?:'|$))|("(?:[^"]|"")*(?:"|$)|\[[A-Za-z_][^\]\n]*\])|(\$(\w*)\$[\s\S]*?(?:\$\5\$|$))|(\b0x[\da-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\b)|([A-Za-z_@#][\w$@#]*)|([(),;.]+)/g;
+const SQL_TOKEN = /(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|((?:\b[NnEeXxBb])?'(?:[^']|'')*(?:'|$))|("(?:[^"]|"")*(?:"|$)|\[[A-Za-z_][^\]\[\n]*\])|(\$(\w*)\$[\s\S]*?(?:\$\5\$|$))|(\b0x[\da-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\b)|([A-Za-z_@#][\w$@#]*)|([(),;.]+)/g;
 
 function tokenizeSql(code: string): CodeToken[] {
   const tokens: CodeToken[] = [];
@@ -286,7 +286,7 @@ const SHELL_SUBCOMMAND_HOSTS = words(`
 
 // Comment | `$ ` prompt | string | flag | parameter | operator | NAME=value | word.
 // A `#` only starts a comment, and a `-` only a flag, at the start of a line or after whitespace.
-const SHELL_TOKEN = /((?<![^\s])#[^\n]*)|(^\$ )|("(?:[^"\\]|\\[\s\S])*(?:"|$)|'[^']*(?:'|$))|((?<![^\s])--?[A-Za-z][\w-]*)|(\$\{[^}\n]*\}?|\$(?:[A-Za-z_]\w*|[0-9?#@*!$-]))|(\$\(|\|\||&&|\d*>>?(?:&\d+)?|[|;&()<])|(?<![\w-])([A-Za-z_]\w*)=("(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s;|&()]*)|([\w./~][\w./~-]*)/gm;
+const SHELL_TOKEN = /((?<![^\s;|&()<>])#[^\n]*)|(^\$ )|("(?:[^"\\]|\\[\s\S])*(?:"|$)|'[^']*(?:'|$))|((?<![^\s])--?[A-Za-z][\w-]*)|(\$\{[^}\n]*\}?|\$(?:[A-Za-z_]\w*|[0-9?#@*!$-]))|(\$\(|\|\||&&|\d{0,2}>>?(?:&\d{1,2})?|[|;&()<])|(?<![\w-])([A-Za-z_]\w*)=("(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s;|&()]*)|([\w./~][\w./~-]*)/gm;
 /** Operators after which the next word is a new command. */
 const SHELL_COMMAND_SEPARATOR = /^(?:\$\(|\|\|?|&&?|;|\()$/;
 

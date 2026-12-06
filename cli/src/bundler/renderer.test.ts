@@ -20,6 +20,13 @@ describe('combineHTMLAndCSS', () => {
     expect(combineHTMLAndCSS('<div>·</div>', css)).toMatch(/<head>\s*<meta charset="utf-8">/);
   });
 
+  it.each([
+    ['a bare fragment', '<div>·</div>', '<meta charset="utf-8">\n<div>·</div>'],
+    ['a bare fragment after a doctype', '<!DOCTYPE html>\n<div>·</div>', '<!DOCTYPE html>\n<meta charset="utf-8">\n<div>·</div>'],
+  ])('declares utf-8 for %s when there is no CSS to inline', (_, html, expected) => {
+    expect(combineHTMLAndCSS(html, '')).toBe(expected);
+  });
+
   it('keeps the charset a document declares, adding none', () => {
     const html = '<!DOCTYPE html><html><head><meta charSet="UTF-8"/><title>t</title></head><body></body></html>';
     expect(combineHTMLAndCSS(html, css).match(/charset=/gi)).toHaveLength(1);

@@ -66,6 +66,34 @@ export function BoxColors() {
   );
 }
 
+interface Tone { name: string; note: string; box: { border: string; background: string; color: string }; subtitle: string; subtitleColor: string }
+
+const TONES: Tone[] = [
+  { name: "mono", note: "Neutral ink only; context and print", box: { border: INK, background: "#ffffff", color: INK }, subtitle: "Validates requests", subtitleColor: MUTED },
+  { name: "monotone", note: "One hue in tints and shades", box: { border: R.border, background: R.body, color: R.header }, subtitle: "Validates requests", subtitleColor: R.border },
+  { name: "duo", note: "Neutral ink plus one accent hue", box: { border: INK, background: "#ffffff", color: INK }, subtitle: "Validates requests", subtitleColor: R.header },
+  { name: "tri-tone", note: "Ink, a role hue and a second accent", box: { border: R.header, background: R.body, color: INK }, subtitle: "Validates requests", subtitleColor: ROLES.action.header },
+  { name: "outline", note: "White body; only the border carries the hue", box: { border: R.header, background: "#ffffff", color: INK }, subtitle: "Validates requests", subtitleColor: MUTED },
+  { name: "solid", note: "Saturated fill, white text; one per diagram", box: { border: R.header, background: R.header, color: "#ffffff" }, subtitle: "Validates requests", subtitleColor: "#ffffff" },
+  { name: "dark", note: "Dark fill, light ink, accent subtitle", box: { border: INK, background: INK, color: "#f8fafc" }, subtitle: "Validates requests", subtitleColor: ROLES.action.border },
+  { name: "muted", note: "Washed out; context, out of focus", box: { border: ROLES.external.border, background: ROLES.external.body, color: MUTED }, subtitle: "Validates requests", subtitleColor: ROLES.external.border },
+];
+
+export function BoxTones() {
+  return (
+    <Sheet columns={4} intro="Box tones. A tone is how many hues a box spends: neutral ink only, one hue, ink plus an accent, or a saturated or dark fill. Keep one tone per diagram and reserve solid and dark for the single box everything meets.">
+      {TONES.map(({ name, note, box, subtitle, subtitleColor }) => (
+        <Swatch key={name} name={`tone/${name}`} note={note}>
+          <div className="w-[84pt] rounded-md border-2 px-2 py-1.5" style={{ borderColor: box.border, backgroundColor: box.background, color: box.color }}>
+            <div className="text-[7.5pt] font-semibold">Run API</div>
+            <div className="text-[6.75pt]" style={{ color: subtitleColor }}>{subtitle}</div>
+          </div>
+        </Swatch>
+      ))}
+    </Sheet>
+  );
+}
+
 export function BoxDensities() {
   const box = "w-[112.5pt] rounded-md border bg-white px-2 py-1.5";
   return (

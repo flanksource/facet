@@ -4,15 +4,8 @@ import SyntaxHighlighter from './SyntaxHighlighter';
 
 const render = (code: string, language: string) => renderToStaticMarkup(<SyntaxHighlighter code={code} language={language} />);
 
-// What a browser would show: tags dropped, entities decoded.
-const visibleText = (html: string) =>
-  html
-    .replace(/<[^>]+>/g, '')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
+// What a browser would show: parsed as HTML, text content only.
+const visibleText = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent;
 
 describe('SyntaxHighlighter', () => {
   it.each([

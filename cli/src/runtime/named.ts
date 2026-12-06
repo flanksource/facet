@@ -92,7 +92,8 @@ async function withRuntimeLock<T>(root: string, run: () => T): Promise<T> {
   }
 }
 
-function validateLinks(links: unknown, source: string): RuntimeLink[] {
+// checkouts: also require existing checkouts to be realpaths. Index reads skip it so a stale entry stays listable, deletable and replaceable; it applies where a runtime is published or opened.
+function validateLinks(links: unknown, source: string, options: { checkouts: boolean }): RuntimeLink[] {
   const invalid = (reason: string) => new Error(`Invalid runtime links in ${source}: ${reason}`);
   if (!Array.isArray(links) || links.length === 0) throw invalid('expected a non-empty array');
   const ids = new Set<string>();
@@ -104,7 +105,7 @@ function validateLinks(links: unknown, source: string): RuntimeLink[] {
     const { id, library, checkout, build } = link;
     if (typeof id !== 'string' || !namePattern.test(id)) throw invalid(`invalid id ${JSON.stringify(id)}`);
     if (typeof library !== 'string' || !libraryPattern.test(library)) throw invalid(`invalid library ${JSON.stringify(library)}`);
-    if (typeof checkout !== 'string' || !isAbsolute(checkout) || resolve(checkout) !== checkout || (existsSync(checkout) && realpathSync(checkout) !== checkout)) {
+    if (typeof checkout !== 'string' || !isAbsolute(checkout) || resolve(checkout) !== checkout || (options.checkouts && existsSync(checkout) && realpathSync(checkout) !== checkout)) {
       throw invalid(`checkout for ${id} must be an absolute realpath, received ${JSON.stringify(checkout)}`);
     }
     if (typeof build !== 'string' || isAbsolute(build) || build.includes('\\') || build.split('/').some(segment => !segment || segment === '.' || segment === '..')) {
@@ -125,7 +126,7 @@ function readIndex(root: string): RuntimeBuild[] {
   if (!Array.isArray(entries) || entries.some(entry => !idPattern.test(entry.id) || !versionPattern.test(entry.version) || !Number.isFinite(Date.parse(entry.builtAt)))) {
     throw new Error(`Invalid runtime index at ${path}`);
   }
-  for (const entry of entries) validateBuildMetadata(entry, path);
+  for (const entry of entries) validateBuildMetadata(entry, path, { checkouts: false });
   return entries;
 }
 
@@ -137,13 +138,13 @@ function writeIndex(root: string, entries: RuntimeBuild[]): void {
   } finally { rmSync(pending, { force: true }); }
 }
 
-function validateBuildMetadata(build: Pick<RuntimeBuild, 'artifactBuiltAt' | 'git' | 'links' | 'npm'>, path: string): void {
+function validateBuildMetadata(build: Pick<RuntimeBuild, 'artifactBuiltAt' | 'git' | 'links' | 'npm'>, path: string, options: { checkouts: boolean }): void {
   const { artifactBuiltAt, git, links, npm } = build;
   if (artifactBuiltAt != null && (typeof artifactBuiltAt !== 'string' || !Number.isFinite(Date.parse(artifactBuiltAt)))) {
     throw new Error(`Invalid runtime artifact build time in ${path}`);
   }
   if (git !== undefined && !isRuntimeBuildGit(git)) throw new Error(`Invalid runtime Git state in ${path}`);
-  if (links !== undefined) validateLinks(links, path);
+  if (links !== undefined) validateLinks(links, path, options);
   if (npm !== undefined && npm !== true) throw new Error(`Invalid runtime npm provenance in ${path}`);
 }
 
@@ -154,7 +155,7 @@ export function readNamedRuntimeManifest(root: string): NamedRuntime {
   if (manifest.schema !== 1 || !namePattern.test(manifest.name) || !versionPattern.test(manifest.version) || !idPattern.test(manifest.id) || !manifest.browserPackages) {
     throw new Error(`Invalid Facet runtime manifest at ${path}`);
   }
-  validateBuildMetadata(manifest, path);
+  validateBuildMetadata(manifest, path, { checkouts: true });
   return { ...manifest, root };
 }
 
@@ -202,7 +203,7 @@ export async function publishNamedRuntime(options: {
   const metadata = {
     ...(artifactBuiltAt !== undefined && { artifactBuiltAt }), ...(git && { git }), ...(links && { links }), ...(npm && { npm }),
   };
-  validateBuildMetadata(metadata, `runtime ${name}@${version}`);
+  validateBuildMetadata(metadata, `runtime ${name}@${version}`, { checkouts: true });
   mkdirSync(join(cache, 'named-runtimes'), { recursive: true });
   const root = nameRoot(canonicalStore(cache), name);
   mkdirSync(root, { recursive: true });

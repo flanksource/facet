@@ -32,7 +32,7 @@ async function fetchRegistryJson(url: string): Promise<unknown> {
   return response.json();
 }
 
-const packumentUrl = (name: string) => `${upstreamRegistry}/${name.replace('/', '%2F')}`;
+const packumentUrl = (name: string) => `${upstreamRegistry}/${name.replaceAll('/', '%2F')}`;
 
 /**
  * The Facet version to build a Clicky UI release with: this CLI's Facet

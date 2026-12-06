@@ -176,6 +176,12 @@ describe('facet runtime install --link', () => {
     expect(installed.links).toBeUndefined();
   });
 
+  it('rejects copying a linked runtime folder without --link, since the copy would keep its checkout references', async () => {
+    const linked = await install(facet);
+    await expect(install(linked.root, false)).rejects.toThrow('is a linked runtime that references its Facet checkouts');
+    expect(listNamedRuntimes(cache).map(({ name }) => name)).toEqual(['facet-link']);
+  });
+
   it.each([
     ['Clicky UI fragment', () => join(ui, 'dist/runtime/importmap.json'), () => ui],
     ['Facet fragment', () => join(facet, 'dist/runtime/importmap.json'), () => facet],

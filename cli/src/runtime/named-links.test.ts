@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { listNamedRuntimes, openNamedRuntime, publishNamedRuntime, type RuntimeLink } from './named.js';
+import { deleteNamedRuntime, listNamedRuntimes, openNamedRuntime, publishNamedRuntime, type RuntimeLink } from './named.js';
 
 let cache: string;
 let checkout: string;
@@ -78,6 +78,20 @@ describe('runtime links', () => {
   it.each(invalid)('rejects %s when publishing', async (_label, links) => {
     await expect(publish(links())).rejects.toThrow('Invalid runtime links');
     expect(listNamedRuntimes(cache)).toEqual([]);
+  });
+
+  it('keeps a runtime whose checkout later became a symlink listable, replaceable and deletable, rejecting only the open', async () => {
+    const stale = await publish([link()]);
+    rmSync(checkout, { recursive: true });
+    symlinkSync(join(cache, 'clicky-ui'), checkout);
+    expect(listNamedRuntimes(cache).map(entry => entry.root)).toEqual([stale.root]);
+    await expect(openNamedRuntime({ cache, selector: `${name}@${version}` })).rejects.toThrow('must be an absolute realpath');
+    const replacement = await publish();
+    expect(listNamedRuntimes(cache).map(entry => entry.root)).toEqual([replacement.root]);
+    const second = await publish([link({ checkout: join(cache, 'clicky-ui') })]);
+    await deleteNamedRuntime(cache, `${name}@${version}`);
+    expect(listNamedRuntimes(cache)).toEqual([]);
+    expect(second.links).toHaveLength(1);
   });
 
   it('rejects hand-edited manifest links when opening a runtime folder', async () => {

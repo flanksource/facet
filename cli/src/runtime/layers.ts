@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { satisfies } from 'semver';
 import type { RuntimeExport } from '@flanksource/page-runtime/build/dependencies';
@@ -56,17 +56,27 @@ function linkOrCopyFile(source: string, dest: string): void {
 export function snapshotTree(source: string, dest: string, options: {
   exclude?: readonly string[];
   copyFile?: (source: string, dest: string) => void;
+  tree?: { source: string; dest: string };
 } = {}): void {
   const copyFile = options.copyFile ?? linkOrCopyFile;
+  const tree = options.tree ?? { source, dest };
   mkdirSync(dest, { recursive: true });
   for (const entry of readdirSync(source, { withFileTypes: true })) {
     if (options.exclude?.includes(entry.name)) continue;
     const from = join(source, entry.name);
     const to = join(dest, entry.name);
-    if (entry.isDirectory()) snapshotTree(from, to, { copyFile });
-    else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+    if (entry.isDirectory()) snapshotTree(from, to, { copyFile, tree });
+    else if (entry.isSymbolicLink()) symlinkSync(snapshotLinkTarget(readlinkSync(from), to, tree), to);
     else if (entry.isFile()) copyFile(from, to);
   }
+}
+
+// An absolute link into the snapshotted tree would keep pointing at the original; rebase it onto the copy.
+function snapshotLinkTarget(target: string, to: string, tree: { source: string; dest: string }): string {
+  if (!isAbsolute(target)) return target;
+  const inside = relative(tree.source, target);
+  if (inside.startsWith('..') || isAbsolute(inside)) return target;
+  return relative(dirname(to), join(tree.dest, inside));
 }
 
 export function inheritModules(baseRoot: string, root: string): void {

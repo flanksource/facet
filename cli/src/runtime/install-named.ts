@@ -96,7 +96,8 @@ export async function registerRuntimeFolder(options: { folder: string; cache: st
   const { cache } = options;
   const local = await openNamedRuntime({ cache, selector: resolve(options.folder) });
   try {
-    return await publishNamedRuntime({ cache, name: local.name, version: local.version, artifactBuiltAt: runtimeArtifactBuiltAt(local), git: local.git, links: local.links, prepare: async root => {
+    if (local.links) throw new Error(`${local.root} is a linked runtime that references its Facet checkouts; install it with --link, or install a Facet checkout path to get an independent copy`);
+    return await publishNamedRuntime({ cache, name: local.name, version: local.version, artifactBuiltAt: runtimeArtifactBuiltAt(local), git: local.git, prepare: async root => {
       const location = relative(local.root, root);
       if (!isAbsolute(location) && location.split(sep)[0] !== '..') {
         throw new Error(`The Facet cache must be outside the local runtime folder ${local.root}`);
