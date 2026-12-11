@@ -10,7 +10,7 @@ import { combineHTMLAndCSS } from '../bundler/renderer.js';
 import type { RedactPolicy } from '../builders/remark-config.js';
 import { snapshotHTML } from '../bundler/live-snapshot.js';
 import { buildTemplate } from '../bundler/vite-builder.js';
-import { startViteServer } from '../bundler/vite-server.js';
+import { withViteServer } from '../bundler/vite-server.js';
 import { Logger } from '../utils/logger.js';
 import { shouldPostProcessTemplateCSS, shouldUseLiveRendering } from '../utils/live-template.js';
 import { RenderTimings } from '../utils/performance.js';
@@ -144,7 +144,7 @@ interface RenderHTMLOptions {
 export async function renderHTML(options: RenderHTMLOptions): Promise<string> {
   const { consumerRoot, entryFile, data, logger, timings, sandbox, persistentLoader = true } = options;
   if (shouldUseLiveRendering(options.live, join(consumerRoot, entryFile))) {
-    const server = await startViteServer({
+    return withViteServer({
       templatePath: entryFile,
       data,
       consumerRoot,
@@ -155,12 +155,7 @@ export async function renderHTML(options: RenderHTMLOptions): Promise<string> {
       themeOverrides: options.themeOverrides,
       skipModules: options.skipModules,
       signal: options.signal,
-    });
-    try {
-      return await snapshotHTML(server.url, logger, { png: options.pngOptions, layout: options.layout, signal: options.signal });
-    } finally {
-      await server.close();
-    }
+    }, async server => snapshotHTML(await server.start(), logger, { png: options.pngOptions, layout: options.layout, signal: options.signal }));
   }
 
   const buildResult = await buildTemplate({
@@ -202,7 +197,7 @@ export async function renderHTMLStreamed(options: StreamedHTMLOptions): Promise<
   const { consumerRoot, entryFile, data, logger, timings, progress, persistentLoader = true } = options;
   if (shouldUseLiveRendering(options.live, join(consumerRoot, entryFile))) {
     progress.emit('building', 'Live rendering in browser...');
-    const server = await startViteServer({
+    return withViteServer({
       templatePath: entryFile,
       data,
       consumerRoot,
@@ -212,12 +207,7 @@ export async function renderHTMLStreamed(options: StreamedHTMLOptions): Promise<
       theme: options.theme,
       themeOverrides: options.themeOverrides,
       skipModules: options.skipModules,
-    });
-    try {
-      return await snapshotHTML(server.url, logger, { png: options.pngOptions, layout: options.layout });
-    } finally {
-      await server.close();
-    }
+    }, async server => snapshotHTML(await server.start(), logger, { png: options.pngOptions, layout: options.layout }));
   }
 
   progress.emit('building', 'Compiling template with Vite SSR...');

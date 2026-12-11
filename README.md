@@ -615,6 +615,8 @@ Without `--skip-modules` or an explicit `--runtime`, project dependencies extend
 
 Compilation state lives separately under `compilations/`. Facet creates no project `.facet/node_modules` or consumer `node_modules` links. Linked library edits invalidate compilation while retaining the dependency environment. `--clear-cache` publishes a fresh generation for the selected custom environment and compilation; active readers retain their existing generation. It does not remove the installed default runtime. `--refresh` controls remote source retrieval.
 
+Local `facet html --live --inline` renders reuse finished browser snapshots from `render-cache/` under the shared cache root. The key includes the runtime, template sources and assets, and render inputs. A cache hit writes to the requested output path without starting Vite or Chrome. Use `--clear-cache` to render again when a template depends on external state. `FACET_CACHE_MAX_SIZE` sets the byte limit, which defaults to 100 MiB.
+
 `facet doctor` reports the shipped runtime, native tools and cache location. Missing runtime assets fail with a reinstall instruction; rendering errors never trigger a speculative dependency reinstall. See [runtime packaging and cache behavior](docs/runtimes.md) for build and verification commands.
 
 ### `facet runtime install [source]`

@@ -963,6 +963,7 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
     const generated = [
       'package.json', 'runtime.json', 'entry.tsx',
       'vite.config.ts', 'postcss.config.js', 'post-process-v4.css',
+      'vite.client.config.ts', 'entry.client.tsx', 'index.html', 'live-tailwind.css', 'facet-data.js',
       // facet.css is the whole facet stylesheet and the SSR bundle inlines it.
       // Leaving it out meant editing facet's own CSS — or installing a patched
       // build at the same version — reused a bundle carrying the old styles,

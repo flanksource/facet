@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
 
@@ -89,6 +89,14 @@ export interface TemplateBuildKeyOptions {
   templatePath?: string;
   skipModules?: boolean;
   /**
+   * Hash every file a template can load (any extension, dot-named files, and
+   * nested build-output-named directories), following symlinks. Only
+   * node_modules, dot-directories and root-level build outputs are skipped.
+   */
+  includeAssets?: boolean;
+  /** Absolute files or directories to leave out, e.g. the render's own output. */
+  ignorePaths?: string[];
+  /**
    * Digest of build inputs outside the consumer tree — the generated .facet/
    * configs. Without it, a config change at an unchanged facet version (dev
    * builds, tuning flags) silently reuses stale SSR bundles.
@@ -98,21 +106,43 @@ export interface TemplateBuildKeyOptions {
 }
 
 export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): string {
-  const { consumerRoot, facetVersion, templatePath, skipModules = false } = options;
+  return computeTemplateBuildIdentity(options).key;
+}
+
+/**
+ * `key` is content-addressed and reusable across runs. `generation` hashes file
+ * mtime/ctime, so it changes on any write — even one that is later undone — and
+ * lets callers detect edits made while they were rendering.
+ */
+export function computeTemplateBuildIdentity(options: TemplateBuildKeyOptions): { key: string; generation: string } {
+  const { consumerRoot, facetVersion, templatePath, skipModules = false, includeAssets = false } = options;
+  const ignored = new Set(options.ignorePaths);
   const startedAt = performance.now();
   const files: string[] = [];
+  const ancestors = new Set<string>();
+  const cacheRoot = sharedRuntimeCacheRoot();
   const visit = (dir: string): void => {
+    const realDir = includeAssets ? realpathSync(dir) : dir;
+    if (ancestors.has(realDir) || (dir !== consumerRoot && (dir === cacheRoot || realDir === cacheRoot))) return;
+    ancestors.add(realDir);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) {
-        if (!entry.name.startsWith('.') && !EXCLUDED_DIRS.has(entry.name)) visit(join(dir, entry.name));
+      if (entry.isSymbolicLink() && !includeAssets) continue;
+      const path = join(dir, entry.name);
+      if (ignored.has(path)) continue;
+      const target = entry.isSymbolicLink() ? statSync(path, { throwIfNoEntry: false }) : entry;
+      if (target?.isDirectory()) {
+        // Asset mode keeps build-output names out only at the root: nested
+        // directories such as components/dist stay reachable through the source symlinks.
+        const excluded = EXCLUDED_DIRS.has(entry.name) && (!includeAssets || dir === consumerRoot || entry.name === 'node_modules');
+        if (!entry.name.startsWith('.') && !excluded) visit(path);
         continue;
       }
       if (skipModules && MODULE_METADATA.has(entry.name)) continue;
-      if (entry.isFile() && (INCLUDED_METADATA.has(entry.name) || SOURCE_EXTENSIONS.has(extension(entry.name)))) {
-        files.push(join(dir, entry.name));
+      if (target?.isFile() && (includeAssets || INCLUDED_METADATA.has(entry.name) || SOURCE_EXTENSIONS.has(extension(entry.name)))) {
+        files.push(path);
       }
     }
+    ancestors.delete(realDir);
   };
 
   visit(consumerRoot);
@@ -128,11 +158,11 @@ export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): strin
   for (const file of files) {
     const stats = statSync(file, { bigint: true });
     metadataHash.update(relative(consumerRoot, file));
-    metadataHash.update(`\0${stats.size}:${stats.mtimeNs}\0`);
+    metadataHash.update(`\0${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}\0`);
   }
 
   const moduleMode = skipModules ? 'skip' : 'project';
-  const entryKey = `${templatePath ?? ''}\0${moduleMode}`;
+  const entryKey = `${templatePath ?? ''}\0${moduleMode}${includeAssets ? '\0assets' : ''}`;
   const cacheKey = `${consumerRoot}\0${entryKey}`;
   const metadataDigest = metadataHash.digest('hex');
   const walkMs = performance.now() - startedAt;
@@ -180,9 +210,10 @@ export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): strin
     contentBytes,
     totalMs: Number((performance.now() - startedAt).toFixed(1)),
   });
-  return createHash('sha256')
+  const key = createHash('sha256')
     .update(`facet:${facetVersion}\0modules:${moduleMode}\0entry:${templatePath ?? ''}\0extra:${options.extraDigest ?? ''}\0${contentDigest}`)
     .digest('hex').slice(0, 24);
+  return { key, generation: metadataDigest };
 }
 
 /** Keep the newest cache entries within a configurable count. */

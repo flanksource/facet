@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { buildTemplate } from '../src/bundler/vite-builder.js';
 import { Logger } from '../src/utils/logger.js';
-import { startViteServer, type ViteServer } from '../src/bundler/vite-server.js';
+import { withViteServer } from '../src/bundler/vite-server.js';
 
 test('renders independent projects through one shared published runtime without creating project dependency trees', async () => {
   const repo = resolve(import.meta.dirname, '../..');
@@ -35,18 +35,17 @@ test('renders independent projects through one shared published runtime without 
     expect(new Set(runtimeModules).size).toBe(1);
     expect(existsSync(join(cache, 'environments'))).toBe(false);
     const [modules] = runtimeModules;
-    const servers: ViteServer[] = [];
-    try {
-      for (const message of ['first request', 'second request']) {
-        servers.push(await startViteServer({ consumerRoot: join(scratch, 'project-a'), templatePath: 'Report.tsx', data: { message }, logger: new Logger(false) }));
-      }
-      expect(await Promise.all(servers.map(async server => {
-        const script = await (await fetch(new URL('facet-data.js', server.url))).text();
+    const served = await Promise.all(['first request', 'second request'].map(message => withViteServer(
+      { consumerRoot: join(scratch, 'project-a'), templatePath: 'Report.tsx', data: { message }, logger: new Logger(false) },
+      async server => {
+        const url = await server.start();
+        const script = await (await fetch(new URL('facet-data.js', url))).text();
         const assignment = script.match(/^window\.__FACET_DATA__\s*=\s*(.+);$/m);
-        if (!assignment) throw new Error(`Missing request data in ${server.url}`);
+        if (!assignment) throw new Error(`Missing request data in ${url}`);
         return JSON.parse(assignment[1]);
-      }))).toEqual([{ message: 'first request' }, { message: 'second request' }]);
-    } finally { await Promise.all(servers.map(server => server.close())); }
+      },
+    )));
+    expect(served).toEqual([{ message: 'first request' }, { message: 'second request' }]);
     expect(existsSync(join(modules!, '.vite'))).toBe(false);
     expect(existsSync(join(modules!, '.vite-temp'))).toBe(false);
   } finally {
