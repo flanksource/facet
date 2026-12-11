@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RenderCache } from '../server/render-cache.js';
 import { generateHTML } from './html.js';
 
 const state = vi.hoisted(() => ({ runtime: 'first-runtime', snapshot: vi.fn() }));
@@ -78,6 +79,55 @@ describe('inline live HTML caching', () => {
     expect(await render('fresh', { data, clearCache: true })).toBe('<html>Refreshed</html>');
     expect(await render('restored', { data })).toBe('<html>Refreshed</html>');
     expect(state.snapshot).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    { file: 'lib/.message.ts', description: 'dot-named module' },
+    { file: 'lib/snippet.html', description: 'raw HTML fragment' },
+    { file: 'components/dist/shared.tsx', description: 'module in a nested dist directory' },
+  ])('renders again after changing a $description', async ({ file }) => {
+    const path = join(project, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'original');
+    await render('first');
+    writeFileSync(path, 'updated');
+    state.snapshot.mockResolvedValue('<html>Updated</html>');
+    expect(await render('updated')).toBe('<html>Updated</html>');
+    expect(state.snapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('reuses the snapshot when the output directory lives inside the project', async () => {
+    const outputName = 'inside';
+    const output = join(project, 'generated');
+    const generate = () => generateHTML({
+      template: join(project, 'diagram.tsx'), outputDir: output, outputName, outputNameField: 'name',
+      htmlMode: 'inline', live: true, verbose: false, validate: false,
+    });
+    await generate();
+    await generate();
+    expect(state.snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the rendered HTML when the snapshot cannot be stored', async () => {
+    const set = vi.spyOn(RenderCache.prototype, 'set').mockImplementation(() => { throw new Error('ENOSPC'); });
+    try {
+      expect(await render('first')).toBe('<html>Original</html>');
+    } finally {
+      set.mockRestore();
+    }
+  });
+
+  it('discards the cache entry when a source is changed and restored during the render', async () => {
+    const original = 'export default () => <div>Original</div>;';
+    state.snapshot.mockImplementationOnce(async () => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      writeFileSync(join(project, 'shared.tsx'), 'export default () => <div>Updated</div>;');
+      writeFileSync(join(project, 'shared.tsx'), original);
+      return '<html>Captured mid-edit</html>';
+    });
+    await render('first');
+    state.snapshot.mockResolvedValue('<html>Rendered again</html>');
+    expect(await render('second')).toBe('<html>Rendered again</html>');
   });
 
   it('discards the cache entry when a source changes during the render', async () => {

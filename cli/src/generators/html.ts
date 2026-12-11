@@ -76,8 +76,10 @@ export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiv
         logger.info('Live rendering template in browser...');
         return snapshotHTML(await server.start(), logger, { png: options.pngOptions, layout: snapshotLayout });
       };
+      const outputDir = resolve(process.cwd(), options.outputDir);
       return cacheLiveSnapshot ? renderCachedLiveHTML({
         consumerRoot: consumerRoot ?? process.cwd(), templatePath, layout: snapshotLayout, pngOptions: options.pngOptions,
+        ignorePaths: [outputDir, join(outputDir, `${outputName}.html`), join(outputDir, `${outputName}.js`)],
         skipModules: options.skipModules, clearCache: options.clearCache, configDigest: server.configDigest, render, logger,
       }) : render();
     });

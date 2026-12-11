@@ -17,11 +17,6 @@ const SOURCE_EXTENSIONS = new Set([
   '.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts', '.md', '.mdx',
   '.css', '.scss', '.sass', '.less', '.json', '.yaml', '.yml', '.svg',
 ]);
-const ASSET_EXTENSIONS = new Set([
-  '.apng', '.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.jxl', '.png', '.tiff', '.webp',
-  '.aac', '.flac', '.m4a', '.mp3', '.mp4', '.ogg', '.wav', '.webm', '.mov',
-  '.eot', '.otf', '.ttf', '.woff', '.woff2', '.pdf', '.txt', '.csv', '.xml', '.wasm',
-]);
 
 function extension(name: string): string {
   const index = name.lastIndexOf('.');
@@ -93,7 +88,14 @@ export interface TemplateBuildKeyOptions {
   facetVersion: string;
   templatePath?: string;
   skipModules?: boolean;
+  /**
+   * Hash every file a template can load (any extension, dot-named files, and
+   * nested build-output-named directories), following symlinks. Only
+   * node_modules, dot-directories and root-level build outputs are skipped.
+   */
   includeAssets?: boolean;
+  /** Absolute files or directories to leave out, e.g. the render's own output. */
+  ignorePaths?: string[];
   /**
    * Digest of build inputs outside the consumer tree — the generated .facet/
    * configs. Without it, a config change at an unchanged facet version (dev
@@ -104,7 +106,17 @@ export interface TemplateBuildKeyOptions {
 }
 
 export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): string {
+  return computeTemplateBuildIdentity(options).key;
+}
+
+/**
+ * `key` is content-addressed and reusable across runs. `generation` hashes file
+ * mtime/ctime, so it changes on any write — even one that is later undone — and
+ * lets callers detect edits made while they were rendering.
+ */
+export function computeTemplateBuildIdentity(options: TemplateBuildKeyOptions): { key: string; generation: string } {
   const { consumerRoot, facetVersion, templatePath, skipModules = false, includeAssets = false } = options;
+  const ignored = new Set(options.ignorePaths);
   const startedAt = performance.now();
   const files: string[] = [];
   const ancestors = new Set<string>();
@@ -115,16 +127,18 @@ export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): strin
     ancestors.add(realDir);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isSymbolicLink() && !includeAssets) continue;
-      if (includeAssets && entry.name.startsWith('.')) continue;
       const path = join(dir, entry.name);
+      if (ignored.has(path)) continue;
       const target = entry.isSymbolicLink() ? statSync(path, { throwIfNoEntry: false }) : entry;
       if (target?.isDirectory()) {
-        if (!entry.name.startsWith('.') && !EXCLUDED_DIRS.has(entry.name)) visit(path);
+        // Asset mode keeps build-output names out only at the root: nested
+        // directories such as components/dist stay reachable through the source symlinks.
+        const excluded = EXCLUDED_DIRS.has(entry.name) && (!includeAssets || dir === consumerRoot || entry.name === 'node_modules');
+        if (!entry.name.startsWith('.') && !excluded) visit(path);
         continue;
       }
       if (skipModules && MODULE_METADATA.has(entry.name)) continue;
-      const ext = extension(entry.name);
-      if (target?.isFile() && (INCLUDED_METADATA.has(entry.name) || SOURCE_EXTENSIONS.has(ext) || (includeAssets && ASSET_EXTENSIONS.has(ext)))) {
+      if (target?.isFile() && (includeAssets || INCLUDED_METADATA.has(entry.name) || SOURCE_EXTENSIONS.has(extension(entry.name)))) {
         files.push(path);
       }
     }
@@ -196,9 +210,10 @@ export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): strin
     contentBytes,
     totalMs: Number((performance.now() - startedAt).toFixed(1)),
   });
-  return createHash('sha256')
+  const key = createHash('sha256')
     .update(`facet:${facetVersion}\0modules:${moduleMode}\0entry:${templatePath ?? ''}\0extra:${options.extraDigest ?? ''}\0${contentDigest}`)
     .digest('hex').slice(0, 24);
+  return { key, generation: metadataDigest };
 }
 
 /** Keep the newest cache entries within a configurable count. */

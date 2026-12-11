@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { computeTemplateBuildKey } from './build-cache.js';
+import { computeTemplateBuildIdentity, computeTemplateBuildKey } from './build-cache.js';
 
 const roots: string[] = [];
 
@@ -78,6 +78,53 @@ describe('computeTemplateBuildKey', () => {
     writeFileSync(join(root, '.facet-fragments', 'Header-a.tsx'), 'export default () => <header>changed</header>');
     expect(computeTemplateBuildKey({ consumerRoot: root, facetVersion: '1', templatePath: '.facet-fragments/Header-a.tsx' }))
       .not.toBe(first);
+  });
+
+  describe('with includeAssets', () => {
+    const keyFor = (root: string, extra: { ignorePaths?: string[] } = {}) =>
+      computeTemplateBuildKey({ consumerRoot: root, facetVersion: '1', includeAssets: true, ...extra });
+
+    it.each(['lib/.message.ts', 'lib/snippet.html', 'lib/data.unknown', 'components/dist/shared.tsx', 'a/build/out/x.tsx'])(
+      'changes when %s changes', (file) => {
+        const root = project();
+        mkdirSync(dirname(join(root, file)), { recursive: true });
+        writeFileSync(join(root, file), 'original');
+        const initial = keyFor(root);
+        writeFileSync(join(root, file), 'updated');
+        expect(keyFor(root)).not.toBe(initial);
+      });
+
+    it('still ignores node_modules at any depth, dot-directories and root-level build outputs', () => {
+      const root = project();
+      const initial = keyFor(root);
+      for (const dir of ['node_modules', 'dist', 'build', '.git', 'src/node_modules', 'src/.cache']) {
+        mkdirSync(join(root, dir), { recursive: true });
+        writeFileSync(join(root, dir, 'artifact.js'), dir);
+      }
+      expect(keyFor(root)).toBe(initial);
+    });
+
+    it('ignores the listed paths', () => {
+      const root = project();
+      const output = join(root, 'generated');
+      const initial = keyFor(root, { ignorePaths: [output, join(root, 'page.html')] });
+      mkdirSync(output);
+      writeFileSync(join(output, 'page.html'), 'output');
+      writeFileSync(join(root, 'page.html'), 'output');
+      expect(keyFor(root, { ignorePaths: [output, join(root, 'page.html')] })).toBe(initial);
+    });
+  });
+
+  it('reports a generation that changes on any write, even one restoring the content', async () => {
+    const root = project();
+    const options = { consumerRoot: root, facetVersion: '1' };
+    const initial = computeTemplateBuildIdentity(options);
+    await new Promise(resolve => setTimeout(resolve, 25));
+    writeFileSync(join(root, 'src', 'Template.tsx'), 'export default () => <main />');
+    writeFileSync(join(root, 'src', 'Template.tsx'), 'export default () => <div />');
+    const restored = computeTemplateBuildIdentity(options);
+    expect(restored.key).toBe(initial.key);
+    expect(restored.generation).not.toBe(initial.generation);
   });
 
   it('reuses the content digest from disk across process restarts', async () => {
