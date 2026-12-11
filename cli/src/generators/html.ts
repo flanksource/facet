@@ -6,7 +6,7 @@ import { Logger } from '../utils/logger.js';
 import { DataLoader } from '../utils/data-loader.js';
 import { DataValidator } from '../utils/validator.js';
 import { buildTemplate } from '../bundler/vite-builder.js';
-import { buildDocumentBundle, startViteServer } from '../bundler/vite-server.js';
+import { buildDocumentBundle, withViteServer } from '../bundler/vite-server.js';
 import { snapshotHTML } from '../bundler/live-snapshot.js';
 import { combineHTMLAndCSS } from '../bundler/renderer.js';
 import { cascadeOrder } from '@flanksource/page-runtime/styles';
@@ -24,10 +24,13 @@ import { bundledDocumentRuntime, documentRuntimeUrl, liveHTMLArtifact, parseDocu
 import { selectedRuntime } from '../runtime/named.js';
 import { readHTMLSource } from './html-source.js';
 import { resolveHTMLRuntime } from './html-runtime.js';
+import { renderCachedLiveHTML } from './html-cache.js';
 import { assetPath } from '../utils/assets.js';
 import { VERSION } from '../version-generated.js';
 
-export async function renderTemplateHTML({ options, layout, liveLayout }: { options: GenerateOptions; layout?: BrowserLayout; liveLayout?: BrowserLayout }): Promise<{ html: string; outputName: string; consumerRoot?: string }> {
+export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiveSnapshot }: {
+  options: GenerateOptions; layout?: BrowserLayout; liveLayout?: BrowserLayout; cacheLiveSnapshot?: boolean;
+}): Promise<{ html: string; outputName: string; consumerRoot?: string }> {
   layout ??= pageSizeLayout(options.pageSizeOverride, options.landscape);
   const logger = new Logger(options.verbose);
   const timings = options.timings ?? new RenderTimings();
@@ -57,8 +60,8 @@ export async function renderTemplateHTML({ options, layout, liveLayout }: { opti
   // Live render path: boot a Vite dev server, render in a real browser, snapshot
   // the settled DOM. Required for DOM-measuring components (diagrams).
   if (shouldUseLiveRendering(options.live, resolve(consumerRoot ?? process.cwd(), templatePath))) {
-    logger.info('Live rendering template in browser...');
-    const server = await startViteServer({
+    const snapshotLayout = liveLayout ?? layout;
+    const snapshot = await withViteServer({
       templatePath,
       data,
       consumerRoot,
@@ -68,18 +71,22 @@ export async function renderTemplateHTML({ options, layout, liveLayout }: { opti
       theme: options.theme,
       skipModules: options.skipModules,
       clearCache: options.clearCache,
+    }, async server => {
+      const render = async () => {
+        logger.info('Live rendering template in browser...');
+        return snapshotHTML(await server.start(), logger, { png: options.pngOptions, layout: snapshotLayout });
+      };
+      return cacheLiveSnapshot ? renderCachedLiveHTML({
+        consumerRoot: consumerRoot ?? process.cwd(), templatePath, layout: snapshotLayout, pngOptions: options.pngOptions,
+        skipModules: options.skipModules, clearCache: options.clearCache, configDigest: server.configDigest, render, logger,
+      }) : render();
     });
-    try {
-      const snapshot = await snapshotHTML(server.url, logger, { png: options.pngOptions, layout: liveLayout ?? layout });
-      const scoped = options.cssScope ? scopeHTML(snapshot, { scopeClass: options.cssScope }) : snapshot;
-      // The file is standalone, so the scale has to be in the emitted bytes.
-      const html = injectFontScale(scoped, options.fontSize);
-      if (options.cssScope) logger.info(`CSS scoped with class: ${options.cssScope}`);
-      if (ownsTimings) timings.log(logger);
-      return { html, outputName, consumerRoot };
-    } finally {
-      await server.close();
-    }
+    const scoped = options.cssScope ? scopeHTML(snapshot, { scopeClass: options.cssScope }) : snapshot;
+    // The file is standalone, so the scale has to be in the emitted bytes.
+    const html = injectFontScale(scoped, options.fontSize);
+    if (options.cssScope) logger.info(`CSS scoped with class: ${options.cssScope}`);
+    if (ownsTimings) timings.log(logger);
+    return { html, outputName, consumerRoot };
   }
 
   // Build template with Vite (includes rendering)
@@ -151,7 +158,7 @@ export async function generateHTML(options: GenerateOptions): Promise<string> {
 }
 
 async function renderInlineArtifact(options: GenerateOptions) {
-  const { html, outputName } = await renderTemplateHTML({ options });
+  const { html, outputName } = await renderTemplateHTML({ options, cacheLiveSnapshot: true });
   return { html: options.showSlideNotes ? showSlideNotes(html) : html, outputName, script: undefined };
 }
 

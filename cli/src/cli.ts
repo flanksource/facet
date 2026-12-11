@@ -140,7 +140,7 @@ function addSharedOptions(cmd: Command): Command {
     .option('--output-name-field <field>', 'Data field to use for output filename', 'name')
     .option('-v, --verbose', 'Increase verbosity (-v Vite progress, -vv Vite debug, -vvv plugin debug + profile)', (_value, previous: number) => previous + 1, 0)
     .option('--refresh', 'Force re-fetch of remote template (bypass cache)')
-    .option('--clear-cache', 'Rebuild the selected compilation and custom dependency environment')
+    .option('--clear-cache', 'Refresh generated snapshots and rebuild the selected compilation and custom dependency environment')
     .option('--live', 'Render in a live browser (Vite dev server) instead of SSR; required for diagram components')
     .option('--post-process-css <boolean>', 'Rebuild CSS after rendering to include data-dependent classes', booleanOption)
     .option('--font-size <pt>', 'Base font size in pt; scales the whole type scale proportionally (default: 10)', fontSizeOption)

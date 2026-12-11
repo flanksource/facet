@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
 
@@ -16,6 +16,11 @@ const MODULE_METADATA = new Set(['package.json', 'pnpm-lock.yaml', 'package-lock
 const SOURCE_EXTENSIONS = new Set([
   '.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.mts', '.cts', '.md', '.mdx',
   '.css', '.scss', '.sass', '.less', '.json', '.yaml', '.yml', '.svg',
+]);
+const ASSET_EXTENSIONS = new Set([
+  '.apng', '.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.jxl', '.png', '.tiff', '.webp',
+  '.aac', '.flac', '.m4a', '.mp3', '.mp4', '.ogg', '.wav', '.webm', '.mov',
+  '.eot', '.otf', '.ttf', '.woff', '.woff2', '.pdf', '.txt', '.csv', '.xml', '.wasm',
 ]);
 
 function extension(name: string): string {
@@ -88,6 +93,7 @@ export interface TemplateBuildKeyOptions {
   facetVersion: string;
   templatePath?: string;
   skipModules?: boolean;
+  includeAssets?: boolean;
   /**
    * Digest of build inputs outside the consumer tree — the generated .facet/
    * configs. Without it, a config change at an unchanged facet version (dev
@@ -98,21 +104,31 @@ export interface TemplateBuildKeyOptions {
 }
 
 export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): string {
-  const { consumerRoot, facetVersion, templatePath, skipModules = false } = options;
+  const { consumerRoot, facetVersion, templatePath, skipModules = false, includeAssets = false } = options;
   const startedAt = performance.now();
   const files: string[] = [];
+  const ancestors = new Set<string>();
+  const cacheRoot = sharedRuntimeCacheRoot();
   const visit = (dir: string): void => {
+    const realDir = includeAssets ? realpathSync(dir) : dir;
+    if (ancestors.has(realDir) || (dir !== consumerRoot && (dir === cacheRoot || realDir === cacheRoot))) return;
+    ancestors.add(realDir);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) {
-        if (!entry.name.startsWith('.') && !EXCLUDED_DIRS.has(entry.name)) visit(join(dir, entry.name));
+      if (entry.isSymbolicLink() && !includeAssets) continue;
+      if (includeAssets && entry.name.startsWith('.')) continue;
+      const path = join(dir, entry.name);
+      const target = entry.isSymbolicLink() ? statSync(path, { throwIfNoEntry: false }) : entry;
+      if (target?.isDirectory()) {
+        if (!entry.name.startsWith('.') && !EXCLUDED_DIRS.has(entry.name)) visit(path);
         continue;
       }
       if (skipModules && MODULE_METADATA.has(entry.name)) continue;
-      if (entry.isFile() && (INCLUDED_METADATA.has(entry.name) || SOURCE_EXTENSIONS.has(extension(entry.name)))) {
-        files.push(join(dir, entry.name));
+      const ext = extension(entry.name);
+      if (target?.isFile() && (INCLUDED_METADATA.has(entry.name) || SOURCE_EXTENSIONS.has(ext) || (includeAssets && ASSET_EXTENSIONS.has(ext)))) {
+        files.push(path);
       }
     }
+    ancestors.delete(realDir);
   };
 
   visit(consumerRoot);
@@ -128,11 +144,11 @@ export function computeTemplateBuildKey(options: TemplateBuildKeyOptions): strin
   for (const file of files) {
     const stats = statSync(file, { bigint: true });
     metadataHash.update(relative(consumerRoot, file));
-    metadataHash.update(`\0${stats.size}:${stats.mtimeNs}\0`);
+    metadataHash.update(`\0${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}\0`);
   }
 
   const moduleMode = skipModules ? 'skip' : 'project';
-  const entryKey = `${templatePath ?? ''}\0${moduleMode}`;
+  const entryKey = `${templatePath ?? ''}\0${moduleMode}${includeAssets ? '\0assets' : ''}`;
   const cacheKey = `${consumerRoot}\0${entryKey}`;
   const metadataDigest = metadataHash.digest('hex');
   const walkMs = performance.now() - startedAt;

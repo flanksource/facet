@@ -39,11 +39,9 @@ export interface ViteServerOptions {
   sandbox?: string | boolean;
 }
 
-export interface ViteServer {
-  /** Base URL the template is served at, e.g. http://127.0.0.1:53124/ */
-  url: string;
-  /** Stop the dev server and release the port. */
-  close: () => Promise<void>;
+interface PreparedViteServer {
+  start: () => Promise<string>;
+  configDigest: () => string;
 }
 
 const HANDSHAKE_PREFIX = 'FACET_DEV_URL=';
@@ -82,54 +80,50 @@ async function prepareClientWorkspace(options: ViteServerOptions, mode: 'preview
     facetDir.generateEntryWrapper();
     options.signal?.throwIfAborted();
 
-    return { facetRoot: realpathSync(facetDir.getFacetRoot()), buildRoot };
+    return { facetRoot: realpathSync(facetDir.getFacetRoot()), buildRoot, facetDir, pinned: !!runtime };
   } catch (error) { rmSync(buildRoot, { recursive: true, force: true }); throw error; }
 }
 
-/** Start a Vite dev server serving the template. Caller MUST await `close()`. */
-export async function startViteServer(options: ViteServerOptions): Promise<ViteServer> {
+export async function withViteServer<T>(options: ViteServerOptions, render: (server: PreparedViteServer) => Promise<T>): Promise<T> {
   const { logger } = options;
   const timings = options.timings ?? new RenderTimings();
-  const { facetRoot, buildRoot } = await prepareClientWorkspace({ ...options, timings }, 'preview');
+  const { facetRoot, buildRoot, facetDir, pinned } = await prepareClientWorkspace({ ...options, timings }, 'preview');
+  let proc: ChildProcess | undefined;
   try {
-    logger.info('Starting Vite dev server for live render...');
-    const { proc, url } = await timings.measure('vite', async () => {
-      const [cmd, ...baseArgs] = selfExecBase();
-      const proc = spawnLowPriority({
-        command: cmd,
-        args: [...baseArgs, `--facet-root=${facetRoot}`],
-        options: {
-          cwd: facetRoot,
-          env: { ...process.env, FACET_LOADER: 'dev' },
-          stdio: ['ignore', 'pipe', 'inherit'],
-        },
-      });
-      return { proc, url: await readHandshake(proc, options.signal) };
-    });
-    logger.debug(`Vite dev server ready at ${url}`);
-
-    return {
-      url,
-      close: async () => {
-        try {
-          if (proc.exitCode === null && proc.signalCode === null) {
-            proc.kill();
-            await Promise.race([
-              once(proc, 'exit'),
-              new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
-            ]);
-            if (proc.exitCode === null && proc.signalCode === null) {
-              proc.kill('SIGKILL');
-              await once(proc, 'exit');
-            }
-          }
-        } catch (err) {
-          logger.warn(`Failed to stop Vite dev server: ${err instanceof Error ? err.message : String(err)}`);
-        }
-        if (proc.exitCode !== null || proc.signalCode !== null) rmSync(buildRoot, { recursive: true, force: true });
+    return await render({
+      configDigest: () => facetDir.generatedConfigDigest({ pinned }),
+      start: async () => {
+        options.signal?.throwIfAborted();
+        logger.info('Starting Vite dev server for live render...');
+        const url = await timings.measure('vite', async () => {
+          const [cmd, ...baseArgs] = selfExecBase();
+          proc = spawnLowPriority({
+            command: cmd,
+            args: [...baseArgs, `--facet-root=${facetRoot}`],
+            options: { cwd: facetRoot, env: { ...process.env, FACET_LOADER: 'dev' }, stdio: ['ignore', 'pipe', 'inherit'] },
+          });
+          return readHandshake(proc, options.signal);
+        });
+        logger.debug(`Vite dev server ready at ${url}`);
+        return url;
       },
-    };
-  } catch (error) { rmSync(buildRoot, { recursive: true, force: true }); throw error; }
+    });
+  } finally {
+    try {
+      if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
+        const exited = once(proc, 'exit');
+        proc.kill();
+        await Promise.race([exited, new Promise<void>(done => setTimeout(done, 5_000).unref())]);
+        if (proc.exitCode === null && proc.signalCode === null) {
+          if (proc.kill('SIGKILL')) await exited;
+        }
+      }
+    } catch (error) {
+      logger.warn(`Failed to stop Vite dev server: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      if (!proc?.pid || proc.exitCode !== null || proc.signalCode !== null) rmSync(buildRoot, { recursive: true, force: true });
+    }
+  }
 }
 
 export async function buildDocumentBundle(options: ViteServerOptions): Promise<{ program: string; css: string }> {

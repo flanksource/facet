@@ -1,3 +1,5 @@
+import { renderCacheMaxBytes } from './render-cache.js';
+
 export interface S3Config {
   endpoint: string;
   bucket: string;
@@ -99,7 +101,7 @@ export function loadConfig(flags: ServerCLIFlags): ServerConfig {
     renderTimeout: intOption(flags.timeout ?? process.env['FACET_RENDER_TIMEOUT'], DEFAULT_RENDER_TIMEOUT_MS, 1, MAX_TIMEOUT_MS),
     apiKey: flags.apiKey ?? process.env['FACET_API_KEY'],
     maxUploadSize: parseInt(flags.maxUpload ?? process.env['FACET_MAX_UPLOAD'] ?? '52428800', 10),
-    cacheMaxSize: parseInt(flags.cacheMaxSize ?? process.env['FACET_CACHE_MAX_SIZE'] ?? '104857600', 10),
+    cacheMaxSize: renderCacheMaxBytes(flags.cacheMaxSize),
     cacheDir: flags.cacheDir,
     verbose: flags.verbose ?? false,
     sandbox: flags.sandbox,
