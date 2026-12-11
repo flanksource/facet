@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RenderCache } from '../server/render-cache.js';
@@ -106,6 +106,33 @@ describe('inline live HTML caching', () => {
     await generate();
     await generate();
     expect(state.snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders again when a source file inside the output directory changes', async () => {
+    const output = join(project, 'src');
+    mkdirSync(output);
+    writeFileSync(join(output, 'helper.tsx'), 'export const label = "original";');
+    const generate = () => generateHTML({
+      template: join(project, 'diagram.tsx'), outputDir: output, outputName: 'inside', outputNameField: 'name',
+      htmlMode: 'inline', live: true, verbose: false, validate: false,
+    });
+    await generate();
+    writeFileSync(join(output, 'helper.tsx'), 'export const label = "updated";');
+    state.snapshot.mockResolvedValue('<html>Updated</html>');
+    await generate();
+    expect(state.snapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders without caching when the source tree cannot be read', async () => {
+    const unreadable = join(project, '.private');
+    writeFileSync(unreadable, 'secret');
+    chmodSync(unreadable, 0o000);
+    try {
+      expect(await render('first')).toBe('<html>Original</html>');
+      expect(state.snapshot).toHaveBeenCalledTimes(1);
+    } finally {
+      chmodSync(unreadable, 0o600);
+    }
   });
 
   it('returns the rendered HTML when the snapshot cannot be stored', async () => {

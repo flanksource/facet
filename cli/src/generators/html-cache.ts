@@ -25,7 +25,6 @@ export async function renderCachedLiveHTML(options: {
   const templatePath = relative(consumerRoot, resolve(consumerRoot, options.templatePath));
   if (templatePath === '..' || templatePath.startsWith(`..${sep}`)) return options.render();
 
-  const cache = new RenderCache(sharedRuntimeCacheRoot());
   const identityForRender = () => {
     const chromePath = resolveChromePath();
     const chrome = chromePath ? statSync(chromePath) : undefined;
@@ -45,11 +44,19 @@ export async function renderCachedLiveHTML(options: {
       })}`,
     };
   };
-  const before = identityForRender();
-  const cached = options.clearCache ? undefined : cache.get(before.key);
-  if (cached) {
-    logger.info('Reusing cached HTML snapshot');
-    return cached.data.toString('utf8');
+  let cache: RenderCache;
+  let before: ReturnType<typeof identityForRender>;
+  try {
+    cache = new RenderCache(sharedRuntimeCacheRoot());
+    before = identityForRender();
+    const cached = options.clearCache ? undefined : cache.get(before.key);
+    if (cached) {
+      logger.info('Reusing cached HTML snapshot');
+      return cached.data.toString('utf8');
+    }
+  } catch (error) {
+    logger.warn(`Could not use the HTML snapshot cache, rendering without it: ${error instanceof Error ? error.message : String(error)}`);
+    return options.render();
   }
   const html = await options.render();
   try {
