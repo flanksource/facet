@@ -55,4 +55,13 @@ describe('playgroundHtml', () => {
       hasFacetFavicon: true,
     });
   });
+
+  it('loads the Fill-PDF island as an ES module and applies URL state after it has run', () => {
+    const html = playgroundHtml('1.2.3');
+    expect(html).toContain('<script type="module" src="/playground-form/playground-form.js"></script>');
+    expect(html).toContain('<link rel="stylesheet" href="/playground-form/playground-form.css">');
+    expect(html).not.toContain('"/playground-form.js"');
+    expect(html).not.toContain('"/playground-form.css"');
+    expect(html).toContain("document.addEventListener('DOMContentLoaded', initUrlRouting);");
+  });
 });

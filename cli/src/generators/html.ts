@@ -194,14 +194,14 @@ export async function buildLiveHTML(options: {
   const css = [layout?.css, ...settings, options.css].filter(Boolean).join('\n');
   if (options.htmlMode === 'bundle') {
     const bundle = await buildDocumentBundle(options);
-    return liveHTMLArtifact({ ...options, program: bundle.program, css: `${bundle.css}\n${css}`, runtimeScript: bundledDocumentRuntime() });
+    return liveHTMLArtifact({ ...options, program: bundle.program, css: `${bundle.css}\n${css}`, runtimeScript: await bundledDocumentRuntime() });
   }
   const local = !options.managed && !!runtimeSelection();
   const origin = options.htmlRuntimeOrigin ?? (local ? `http://localhost:${process.env.FACET_PORT ?? '3010'}` : undefined);
   const source = await readHTMLSource({ ...options, skipModules: options.skipModules || !!runtimeSelection(), dynamicStyles: options.postProcessCss });
   const managed = options.managed ?? cliManagedHTMLVersions();
   const profileUrl = origin ? new URL('/runtime-assets/browser/profile.json', parseDocumentRuntimeOrigin(origin)).href : undefined;
-  return liveHTMLArtifact({ ...options, css, source: { ...source, managed, profileUrl }, runtimeUrl: documentRuntimeUrl(origin, managed['@flanksource/facet']) });
+  return liveHTMLArtifact({ ...options, css, source: { ...source, managed, profileUrl }, runtimeUrl: await documentRuntimeUrl(origin, managed['@flanksource/facet']) });
 }
 
 function cliManagedHTMLVersions(): Record<string, string> {

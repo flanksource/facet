@@ -32,39 +32,51 @@ export function readRuntimePayload(path: string): RuntimePayload {
 
 
 const run = promisify(execFile);
-const pending = new Map<string, Promise<RuntimeEnvironment>>();
+const pending = new Map<string, Promise<void>>();
 
 export async function materializeRuntime(options: { payload: RuntimePayload; archive: string | (() => string); cacheRoot: string; facetVersion: string }): Promise<RuntimeEnvironment> {
   if (options.payload.facetVersion !== options.facetVersion) throw new Error(`Installed runtime ${options.payload.facetVersion} does not match Facet ${options.facetVersion}`);
   if (runtimePlatformName(options.payload.target) !== runtimePlatformName()) throw new Error(`Installed runtime targets ${runtimePlatformName(options.payload.target)}; this machine needs ${runtimePlatformName()}`);
-  const root = join(options.cacheRoot, 'runtimes', options.payload.sha256);
-  const active = pending.get(root);
-  if (active) return active;
-  const task = extractRuntime({ ...options, root });
-  pending.set(root, task);
-  try { return await task; } finally { pending.delete(root); }
+  const { payload } = options;
+  const root = join(options.cacheRoot, 'runtimes', payload.sha256);
+  await extractVerifiedArchive({ archive: options.archive, sha256: payload.sha256, root, label: 'Installed runtime', verify: directory => verifyRuntime(directory, payload) });
+  return { root, nodeModules: join(root, 'node_modules'), identity: payload.sha256 };
 }
 
-async function extractRuntime(options: { payload: RuntimePayload; archive: string | (() => string); root: string }): Promise<RuntimeEnvironment> {
-  const { root, payload } = options;
+/**
+ * Unpacks a tarball into `root` exactly once: the bytes must hash to `sha256`,
+ * every entry path must stay inside the archive, and `verify` must accept the
+ * staged tree before it is renamed into place. Concurrent callers share one
+ * extraction; later callers find the ready marker and only re-run `verify`.
+ */
+export async function extractVerifiedArchive(options: { archive: string | (() => string); sha256: string; root: string; label: string; verify: (directory: string) => void }): Promise<void> {
+  const { root } = options;
+  const active = pending.get(root);
+  if (active) return active;
+  const task = extractArchive(options);
+  pending.set(root, task);
+  try { await task; } finally { pending.delete(root); }
+}
+
+async function extractArchive(options: { archive: string | (() => string); sha256: string; root: string; label: string; verify: (directory: string) => void }): Promise<void> {
+  const { root, sha256, label, verify } = options;
   if (!existsSync(join(root, '.runtime-ready.json'))) {
     const archive = typeof options.archive === 'function' ? options.archive() : options.archive;
     const bytes = readFileSync(archive);
-    if (createHash('sha256').update(bytes).digest('hex') !== payload.sha256) throw new Error(`Installed runtime archive failed integrity verification: ${archive}`);
+    if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`${label} archive failed integrity verification: ${archive}`);
     const { stdout } = await run('tar', ['-tzf', archive], { maxBuffer: 32 * 1024 * 1024 });
-    if (stdout.split('\n').some(path => path.startsWith('/') || path.includes('\\') || path.split('/').includes('..'))) throw new Error('Installed runtime archive contains an invalid path');
+    if (stdout.split('\n').some(path => path.startsWith('/') || path.includes('\\') || path.split('/').includes('..'))) throw new Error(`${label} archive contains an invalid path`);
     const staging = `${root}.tmp-${randomUUID()}`;
     mkdirSync(staging, { recursive: true });
     try {
       await run('tar', ['-xzf', archive, '-C', staging]);
-      verifyRuntime(staging, payload);
-      writeFileSync(join(staging, '.runtime-ready.json'), JSON.stringify({ sha256: payload.sha256 }));
+      verify(staging);
+      writeFileSync(join(staging, '.runtime-ready.json'), JSON.stringify({ sha256 }));
       try { renameSync(staging, root); }
       catch (error) { if (!existsSync(join(root, '.runtime-ready.json'))) throw error; }
     } finally { rmSync(staging, { recursive: true, force: true }); }
   }
-  verifyRuntime(root, payload);
-  return { root, nodeModules: join(root, 'node_modules'), identity: payload.sha256 };
+  verify(root);
 }
 
 function verifyRuntime(root: string, payload: RuntimePayload): void {

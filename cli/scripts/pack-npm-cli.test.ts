@@ -33,6 +33,7 @@ describe('buildPackage', () => {
     writeFileSync(join(repoRoot, 'postcss', 'facet-font-scale.mjs'), 'export default () => ({});');
     writeFileSync(join(repoRoot, 'remark', 'facet-redact.mjs'), 'export default () => (tree) => tree;');
     writeFileSync(join(repoRoot, 'cli/assets/plugins/facet-runtime.mjs'), 'export function facetRuntimePlugin() {}');
+    writeFileSync(join(repoRoot, 'cli/assets/playground-assets.tgz'), 'playground payload');
     writeFileSync(join(repoRoot, 'oxlint-plugins', 'facet-diagrams.js'), 'export default { meta: { name: "facet" }, rules: {} };');
     const bundlePath = join(root, 'cli.cjs');
     writeFileSync(bundlePath, '#!/usr/bin/env node\nconsole.log(1)');
@@ -59,6 +60,7 @@ describe('buildPackage', () => {
     expect(readFileSync(join(outDir, 'assets', 'facet-diagrams.oxlint.mjs'), 'utf8')).toContain('"facet"');
     expect(existsSync(join(outDir, 'assets', 'review-diagram.prompt'))).toBe(true);
     expect(readFileSync(join(outDir, 'assets', 'review-diagram.prompt'), 'utf8')).toContain('arrow-rendering');
+    expect(readFileSync(join(outDir, 'assets', 'playground-assets.tgz'), 'utf8')).toBe('playground payload');
     expect(existsSync(join(outDir, 'README.md'))).toBe(true);
 
     const pkg = JSON.parse(readFileSync(join(outDir, 'package.json'), 'utf8'));

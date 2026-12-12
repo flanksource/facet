@@ -6,8 +6,7 @@
   "sideEffects": [
     "**/*.css",
     "./dist/components/Age.js",
-    "./dist/utils/date.js",
-    "./dist/playground-form.js"
+    "./dist/utils/date.js"
   ],
   "repository": {
     "type": "git",
@@ -65,7 +64,7 @@
     "build:components": "vite build --config vite.lib.config.ts",
     "build:css": "node postcss/build-styles.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
-    "build:playground": "vite build --config vite.playground.config.ts && node cli/scripts/gen-playground-form.cjs",
+    "build:playground": "vite build --config vite.playground.config.ts && node cli/scripts/pack-playground-assets.cjs",
     "build:cli": "cd cli && pnpm run build:lib",
     "build:binary": "cd cli && pnpm run build:cli",
     "serve": "oxnode cli/src/cli.ts serve --templates-dir examples",

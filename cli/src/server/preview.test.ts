@@ -46,4 +46,17 @@ describe('server binding', () => {
     const res = await fetch(`http://${ip}:${handle.port}/healthz`);
     expect(res.status).toBe(200);
   });
+
+  it('serves the playground island from disk and refuses traversal out of it', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'facet-serve-test-'));
+    handle = await createServer({ port: 0, templatesDir: dir, workers: 0, renderTimeout: 1000, maxUploadSize: 1024, verbose: false, cacheMaxSize: 1048576, cacheDir: dir });
+    const base = `http://127.0.0.1:${handle.port}`;
+    const page = await (await fetch(`${base}/`)).text();
+    expect(page).toContain('<script type="module" src="/playground-form/playground-form.js"></script>');
+    const entry = await fetch(`${base}/playground-form/playground-form.js`);
+    expect({ status: entry.status, type: entry.headers.get('content-type') }).toEqual({ status: 200, type: 'text/javascript; charset=utf-8' });
+    expect((await fetch(`${base}/playground-form/playground-form.css`)).headers.get('content-type')).toBe('text/css; charset=utf-8');
+    expect((await fetch(`${base}/playground-form/..%2f..%2fpage-runtime%2fsw.js`)).status).toBe(404);
+    expect((await fetch(`${base}/playground-form/playground-form.js`, { method: 'POST' })).status).not.toBe(200);
+  });
 });

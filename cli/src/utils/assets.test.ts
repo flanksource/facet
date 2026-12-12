@@ -12,7 +12,7 @@ describe('assetPath', () => {
   });
 
   it('resolves runtime assets to existing files', () => {
-    for (const name of ['styles.css', 'openapi.yaml', 'mermaid.min.js', 'facet-font-scale.mjs', 'facet-diagrams.oxlint.mjs', 'review-diagram.prompt'] as const) {
+    for (const name of ['styles.css', 'openapi.yaml', 'mermaid.min.js', 'facet-font-scale.mjs', 'facet-diagrams.oxlint.mjs', 'review-diagram.prompt', 'playground-assets.tgz'] as const) {
       expect(existsSync(assetPath(name))).toBe(true);
     }
   });

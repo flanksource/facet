@@ -18,6 +18,11 @@ it('serves an isolated browser runtime with a host-specific profile and worker s
   expect((await fetch(`${runtime.origin}/unknown`)).status).toBe(404);
 });
 
+it.each(['/..%2fplayground-form%2fplayground-form.js', '/%2e%2e%2f%2e%2e%2fpackage.json', '/frame%2f..%2f..%2fsw.js', '/sw.js%00.map', '/playground-form/playground-form.js'])('refuses %s outside the page-runtime files', async path => {
+  runtime = await startBrowserOrigin({ hostOrigin: 'http://localhost:43125' });
+  expect((await fetch(`${runtime.origin}${path}`)).status).toBe(404);
+});
+
 it('serves packaged browser libraries, runtime exports and their verified modules from loopback', async () => {
   runtime = await startBrowserOrigin({ hostOrigin: 'http://localhost:43125' });
   const profile = await (await fetch(`${runtime.origin}/profile.json`)).json();

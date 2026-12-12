@@ -1,29 +1,28 @@
 import { basename } from 'node:path';
 import { createHash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
-import { browserRuntimeAssets } from '../server/playground-form-generated.js';
+import { playgroundAssets, readStaticFile } from '../server/playground-assets.js';
 import { VERSION } from '../version-generated.js';
 import { scopeCSS } from '../utils/css-scoper.js';
 import type { DocumentSource } from '@flanksource/page-runtime/schema';
 
-function runtimeAsset(file: 'document.js' | 'document-bundle.js'): Buffer {
-  const asset = browserRuntimeAssets[file];
+async function runtimeAsset(file: 'document.js' | 'document-bundle.js'): Promise<Buffer> {
+  const asset = await readStaticFile((await playgroundAssets()).runtimeDir, file);
   if (!asset) throw new Error(`Facet HTML runtime ${file} is missing. Build the page runtime and regenerate Facet assets.`);
-  return gunzipSync(Buffer.from(asset, 'base64'));
+  return asset.bytes;
 }
 
-export function documentRuntime(): { bytes: Buffer; path: string } {
-  const bytes = runtimeAsset('document.js');
+export async function documentRuntime(): Promise<{ bytes: Buffer; path: string }> {
+  const bytes = await runtimeAsset('document.js');
   return { bytes, path: `/runtime-assets/${createHash('sha256').update(bytes).digest('hex')}/page-runtime.js` };
 }
 
-export function bundledDocumentRuntime(): string {
-  return runtimeAsset('document-bundle.js').toString('utf8');
+export async function bundledDocumentRuntime(): Promise<string> {
+  return (await runtimeAsset('document-bundle.js')).toString('utf8');
 }
 
-export function documentRuntimeUrl(runtimeOrigin?: string, facetVersion = VERSION): string {
+export async function documentRuntimeUrl(runtimeOrigin?: string, facetVersion = VERSION): Promise<string> {
   if (runtimeOrigin === undefined) return `https://unpkg.com/@flanksource/facet@${facetVersion}/dist/page-runtime.js`;
-  return new URL(documentRuntime().path, parseDocumentRuntimeOrigin(runtimeOrigin)).href;
+  return new URL((await documentRuntime()).path, parseDocumentRuntimeOrigin(runtimeOrigin)).href;
 }
 
 export function parseDocumentRuntimeOrigin(value: string): URL {

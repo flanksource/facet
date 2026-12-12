@@ -1,8 +1,17 @@
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { documentRuntimeUrl, liveHTMLArtifact } from './html-artifact.js';
+import { bundledDocumentRuntime, documentRuntime, documentRuntimeUrl, liveHTMLArtifact } from './html-artifact.js';
 
-it('uses the selected Facet version for the published document runtime', () => {
-  expect(documentRuntimeUrl(undefined, '1.2.3')).toBe('https://unpkg.com/@flanksource/facet@1.2.3/dist/page-runtime.js');
+it('uses the selected Facet version for the published document runtime', async () => {
+  expect(await documentRuntimeUrl(undefined, '1.2.3')).toBe('https://unpkg.com/@flanksource/facet@1.2.3/dist/page-runtime.js');
+});
+
+it('addresses the packaged document runtime by the hash of its bytes', async () => {
+  const { bytes, path } = await documentRuntime();
+  expect(bytes.length).toBeGreaterThan(1000);
+  expect(path).toBe(`/runtime-assets/${createHash('sha256').update(bytes).digest('hex')}/page-runtime.js`);
+  expect(await documentRuntimeUrl('http://127.0.0.1:3010')).toBe(`http://127.0.0.1:3010${path}`);
+  expect((await bundledDocumentRuntime()).length).toBeGreaterThan(100);
 });
 
 it('links the runtime and embeds template files and data in inert JSON', () => {

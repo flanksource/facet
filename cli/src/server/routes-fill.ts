@@ -1,10 +1,12 @@
 import { fillPdfFormFromSchema, type JsonSchema } from '../utils/pdf-form-fill.js';
 import { listSamples, readSamplePdf, readSampleSchema, readSampleData } from './samples/index.js';
-import { playgroundFormJsB64, playgroundFormCssB64 } from './playground-form-generated.js';
+import { playgroundAssets, readStaticFile, type PlaygroundAssets } from './playground-assets.js';
 
-// Endpoints backing the Fill-PDF playground island: serve the embedded React
-// bundle, the built-in form samples, and a server-side fill that reuses
-// fillPdfFormFromSchema in-process (no subprocess).
+// Endpoints backing the Fill-PDF playground island: serve the built ES module
+// bundle (entry, lazy chunks, workers), the built-in form samples, and a
+// server-side fill that reuses fillPdfFormFromSchema in-process (no subprocess).
+
+export const PLAYGROUND_FORM_PREFIX = '/playground-form/';
 
 function badReq(message: string): Response {
   return Response.json({ error: { code: 'BAD_REQUEST', message } }, { status: 400 });
@@ -18,24 +20,19 @@ async function fieldText(v: FormDataEntryValue | null): Promise<string | undefin
   return undefined;
 }
 
-function b64Response(b64: string, contentType: string): Response {
-  return new Response(Buffer.from(b64, 'base64'), {
-    headers: { 'content-type': contentType, 'cache-control': 'no-cache' },
+export async function handlePlaygroundForm(request: Request): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  let relativePath: string;
+  try { relativePath = decodeURIComponent(pathname.slice(PLAYGROUND_FORM_PREFIX.length)); }
+  catch { return new Response('Invalid playground asset path', { status: 400 }); }
+  let assets: PlaygroundAssets;
+  try { assets = await playgroundAssets(); }
+  catch (error) { return new Response(`Fill-PDF island unavailable: ${error instanceof Error ? error.message : String(error)}\n`, { status: 503 }); }
+  const file = await readStaticFile(assets.formDir, relativePath);
+  if (!file) return new Response('Playground asset not found', { status: 404 });
+  return new Response(request.method === 'HEAD' ? null : new Uint8Array(file.bytes), {
+    headers: { 'content-type': file.contentType, 'cache-control': 'no-cache' },
   });
-}
-
-export function handlePlaygroundFormJs(): Response {
-  if (!playgroundFormJsB64) {
-    return new Response('console.error("Fill-PDF island not built — run: pnpm run build:playground");\n', {
-      status: 503,
-      headers: { 'content-type': 'text/javascript; charset=utf-8' },
-    });
-  }
-  return b64Response(playgroundFormJsB64, 'text/javascript; charset=utf-8');
-}
-
-export function handlePlaygroundFormCss(): Response {
-  return b64Response(playgroundFormCssB64 || '', 'text/css; charset=utf-8');
 }
 
 export function handleFillSamples(): Response {
