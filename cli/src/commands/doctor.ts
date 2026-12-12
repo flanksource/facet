@@ -15,7 +15,7 @@ import chalk from 'chalk';
 import semver from 'semver';
 import { Logger } from '../utils/logger.js';
 import { resolvePackageManager } from '../utils/package-manager.js';
-import { resolveChromePath } from '../utils/pdf-generator.js';
+import { resolveChromePath } from '../browser/chrome.js';
 import { VERSION } from '../version-generated.js';
 import { assetPath } from '../utils/assets.js';
 import { loadSharp } from '../utils/sharp.js';
@@ -338,7 +338,7 @@ function checkChromium(): CheckResult {
     name: 'Chromium',
     status: 'fail',
     message: 'No Chromium/Chrome binary resolvable via PUPPETEER_EXECUTABLE_PATH, CHROME_PATH, or system paths',
-    hint: 'Set PUPPETEER_EXECUTABLE_PATH=/path/to/chrome, or `npx puppeteer browsers install chrome`.',
+    hint: 'Run `facet install chrome@latest`, install Google Chrome, or set PUPPETEER_EXECUTABLE_PATH=/path/to/chrome. The facet Docker image ships Chromium.',
   };
 }
 

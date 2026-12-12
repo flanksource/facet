@@ -20,8 +20,9 @@ import { resolveEmbed } from './utils/embed.js';
 import { registerInspectCommand } from './commands/inspect.js';
 import { dispatchLoader } from './loaders/dispatch.js';
 import { expandRenderSizes, renderSizes } from './utils/render-sizes.js';
-import { selectRuntime } from './runtime/named.js';
+import { selectRuntimes } from './runtime/chain.js';
 import { registerRuntimeCommands } from './commands/runtime.js';
+import { registerBrowserCommands } from './commands/browsers.js';
 
 function numericOption(minimum: number): (value: string) => number {
   return (value: string): number => {
@@ -132,7 +133,7 @@ function buildSignature(options: any): PDFSignatureOptions | undefined {
 
 function addSharedOptions(cmd: Command): Command {
   return cmd
-    .option('--runtime <selector>', 'Use a prebuilt runtime by name, name@version, or folder')
+    .option('--runtime <selector>', 'Render with a runtime by name, name@version, name@latest, or folder; facet and clicky-ui runtimes pin that library, any other adds a project runtime. Repeatable', (value: string, previous: string[] = []) => [...previous, value])
     .option('--theme <name>', 'Installed document theme (default: facet)')
     .option('-d, --data <file>', 'Path to JSON or YAML data file')
     .option('-l, --data-loader <file>', 'Path to data loader module (.ts or .js)')
@@ -171,11 +172,12 @@ program
   .option('--facet-url <url>', 'Submit template renders to a Facet server (or FACET_URL)')
   .hook('preAction', async (_command, actionCommand) => {
     const runtimeAction = actionCommand.parent?.name() === 'runtime' ? actionCommand.name() : undefined;
-    if (runtimeAction && ['list', 'install', 'default', 'publish', 'resolve'].includes(runtimeAction)) return;
+    if (runtimeAction && ['list', 'install', 'default', 'publish', 'resolve', 'prune'].includes(runtimeAction)) return;
+    if (actionCommand.parent?.name() === 'browsers') return;
     const flags = actionCommand.optsWithGlobals();
     if (flags.runtime !== undefined) {
       if (resolveFacetURL(flags.facetUrl)) throw new Error('--runtime requires local rendering; unset FACET_URL and omit --facet-url');
-      await selectRuntime(flags.runtime);
+      await selectRuntimes(flags.runtime);
     }
     if (runtimeAction === 'build' || (actionCommand.opts().json && ['lint', 'inspect', 'doctor'].includes(actionCommand.name()))) return;
     console.log(chalk.gray(`facet ${versionStr}`));
@@ -184,6 +186,7 @@ program
 registerOfficeCommands({ program, addSharedOptions, ensureRenderReady, parseDataLoaderArgs });
 registerInspectCommand(program);
 registerRuntimeCommands(program);
+registerBrowserCommands(program);
 
 // html command
 addSharedOptions(

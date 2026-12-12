@@ -15,7 +15,7 @@ export function registerRuntimeCommands(program: Command): void {
       else if (rows.length === 0) {
         console.error('No named Facet runtimes installed.');
         console.error('Install a shipped runtime with `facet runtime install facet` or `facet runtime install clicky-ui`.');
-        console.error('Build one from a project directory with `facet runtime build my-runtime`.');
+        console.error('Build one from a project directory with `facet runtime build [project-dir]`.');
       } else if (selectors) {
         for (const row of rows) console.log(row.selector);
       } else {
@@ -53,11 +53,20 @@ Examples:
       const installed = await installNamedRuntime({ source, link, report: line => console.error(line), progress: createRuntimeBuildProgress(process.stderr) });
       console.log(installed.root);
     });
-  runtime.command('build <name> [project-dir]').description('Build a runtime from a project package.json')
+  runtime.command('build [project-dir]').description('Build a project runtime named and versioned by the project package.json')
     .option('--version <version>', 'Runtime version (defaults to the project version)')
-    .action(async (name: string, project = '.', { version }: { version?: string }) => {
-      const { buildNamedRuntime } = await import('../runtime/build-named.js');
-      const runtime = await buildNamedRuntime({ name, project, version, progress: createRuntimeBuildProgress(process.stderr) });
+    .addHelpText('after', `
+The runtime holds only the project's dependencies that the Facet and Clicky UI runtimes do not provide.
+Renders compose it with whichever Facet and Clicky UI runtimes they resolve, so a new library build
+needs no rebuild. Select it with --runtime <package-name>[@version|@latest], or let a template whose
+package.json depends on the package pick it up.
+
+Examples:
+  facet runtime build ./report-project
+  facet html Report.tsx --runtime @acme/report-kit`)
+    .action(async (project = '.', { version }: { version?: string }) => {
+      const { buildProjectRuntime } = await import('../runtime/build-named.js');
+      const runtime = await buildProjectRuntime({ project, version, progress: createRuntimeBuildProgress(process.stderr) });
       console.log(runtime.root);
     });
   runtime.command('default').description('Show, set or clear the cache default runtime that facet or clicky-ui renders with')
@@ -106,17 +115,43 @@ pnpm run build link and pnpm run build install run it for you.`)
       const runtime = await publishLibraryRuntime({ checkout, setDefault: link ? 'link' : install ? 'install' : undefined });
       console.log(runtime.root);
     });
+  runtime.command('prune').description('Remove cached runtimes, graphs and dependency environments no render will use again')
+    .option('--dry-run', 'List what would be removed without removing it')
+    .option('--unused-days <days>', 'Remove dependency environments not used for this many days', '30')
+    .addHelpText('after', `
+Removes builds a newer publication of the same name@version replaced (unless a render or editor session
+still holds them), extracted runtimes of other CLI builds (each CLI re-extracts its own on demand),
+composed graphs whose runtimes are gone, dependency environments of an earlier layout or unused for
+--unused-days, and directories of removed features. Sizes are apparent sizes: files shared as clones
+or hard links may free less.`)
+    .action(async ({ dryRun = false, unusedDays }: { dryRun?: boolean; unusedDays: string }) => {
+      const days = Number(unusedDays);
+      if (!Number.isFinite(days) || days < 0) throw new Error(`--unused-days takes a non-negative number of days, not ${unusedDays}`);
+      const { pruneRuntimeCache } = await import('../runtime/prune.js');
+      const { installedRuntimePayload } = await import('../runtime/installed.js');
+      const pruned = await pruneRuntimeCache({ cache: sharedRuntimeCacheRoot(), currentPayload: installedRuntimePayload().sha256, unusedFor: days * 86_400_000, dryRun });
+      for (const { kind, path, bytes } of pruned) console.log(`${(bytes / 1048576).toFixed(1).padStart(9)} MB  ${kind.padEnd(15)}  ${path}`);
+      const total = pruned.reduce((sum, entry) => sum + entry.bytes, 0);
+      console.error(`${dryRun ? 'Would free' : 'Freed'} ${(total / 1073741824).toFixed(2)} GB (apparent) across ${pruned.length} entries`);
+    });
   runtime.command('resolve').description('Print the runtimes the next render will use, base first')
     .option('--json', 'Print the resolved chain as JSON')
-    .action(async ({ json }: { json?: boolean }) => {
-      const { resolveRuntimeChain } = await import('../runtime/chain.js');
-      const { id, label, links, roots, tools, notices } = await resolveRuntimeChain();
-      const resolved = { id, label, links: links.map(({ library, version, source, mode, root }) => ({ library, version, source, mode, root })), roots, tools, notices };
+    .option('--runtime <selector>', 'Resolve as a render with this --runtime would; repeatable', (value: string, previous: string[] = []) => [...previous, value])
+    .action(async ({ json, runtime: selectors = [] }: { json?: boolean; runtime?: string[] }) => {
+      const { resolveRuntimeChain, selectRuntimes } = await import('../runtime/chain.js');
+      await selectRuntimes(selectors);
+      const { id, label, links, projects, roots, tools, notices } = await resolveRuntimeChain();
+      const resolved = {
+        id, label, links: links.map(({ library, version, source, mode, root }) => ({ library, version, source, mode, root })),
+        projects: projects.map(({ name, version, root }) => ({ name, version, root })), roots, tools, notices,
+      };
       if (json) console.log(JSON.stringify(resolved, null, 2));
       else {
         for (const notice of notices) console.error(notice);
         console.log(label);
-        for (const { directory, libraries } of roots) console.log(`  ${directory}${libraries?.length ? `  (${libraries.join(', ')})` : '  (tools)'}`);
+        const role = (directory: string, libraries?: readonly string[]) => libraries?.length ? libraries.join(', ')
+          : projects.find(project => project.root === directory) ? 'project' : directory === tools ? 'tools' : 'environment';
+        for (const { directory, libraries } of roots) console.log(`  ${directory}  (${role(directory, libraries)})`);
       }
     });
   runtime.command('delete <name[@version]>').description('Delete one installed runtime version').action(async (selector: string) => {
