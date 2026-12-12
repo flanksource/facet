@@ -2,12 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
-// Builds the Fill-PDF playground island: a self-contained IIFE bundle (React +
-// clicky-ui JsonSchemaForm/Tabs/SplitPane + js-yaml) plus clicky-ui's CSS. The
-// bundle is base64-inlined into cli/src/server/playground-form-generated.ts by
-// cli/scripts/gen-playground-form.cjs so `facet serve` can embed and serve it at
-// /playground-form.js (+ .css) with no runtime file dependency. The entry
-// exposes window.FacetPlayground for the form and browser-runtime islands.
+// Builds the Fill-PDF playground island as ES modules: a small entry
+// (playground-form.js + playground-form.css) that imports lazily loaded chunks
+// (clicky-ui's Monaco editor and its workers load only on demand). The output
+// directory is packed with the page-runtime static files into
+// cli/assets/playground-assets.tgz by cli/scripts/pack-playground-assets.cjs,
+// unpacked once into the shared cache, and served by `facet serve` under
+// /playground-form/. The entry (src/playground/index.ts) assigns
+// window.FacetPlayground for the form and browser-runtime islands.
 export default defineConfig({
   plugins: [react()],
   resolve: { dedupe: ['react', 'react-dom'] },
@@ -18,21 +20,21 @@ export default defineConfig({
   // pipeline so its `@layer` rules are not re-processed (which errors without a
   // matching `@tailwind` directive).
   css: { postcss: { plugins: [] } },
+  worker: { format: 'es' },
   build: {
-    outDir: 'dist',
-    emptyOutDir: false,
+    outDir: resolve(import.meta.dirname, 'cli/assets/playground-form'),
+    emptyOutDir: true,
     cssCodeSplit: false,
     minify: true,
     lib: {
       entry: resolve(import.meta.dirname, 'src/playground/index.ts'),
-      formats: ['iife'],
-      name: 'FacetPlayground',
+      formats: ['es'],
       fileName: () => 'playground-form.js',
     },
     rolldownOptions: {
       output: {
         assetFileNames: (asset) =>
-          asset.name && asset.name.endsWith('.css') ? 'playground-form.css' : 'assets/[name][extname]',
+          asset.name && asset.name.endsWith('.css') ? 'playground-form.css' : 'assets/[name]-[hash][extname]',
       },
     },
   },

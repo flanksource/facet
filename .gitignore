@@ -180,7 +180,9 @@ hack/
 cli/src/server/samples/generated.ts
 .grite/
 .playwright-cli/
-cli/src/server/playground-form-generated.ts
+# Built by `pnpm run build:playground`
+cli/assets/playground-form/
+cli/assets/playground-assets.tgz
 cli/dist-playground/
 /
 cli/npm-dist/

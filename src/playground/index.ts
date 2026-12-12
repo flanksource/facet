@@ -1,9 +1,27 @@
-export { mountFillPdf } from './fill-pdf-app';
-export { isThemeColor, isThemeFontStack, renderThemeColors, renderThemeFonts } from './theme-pickers';
-import { createBrowserPreview } from './browser-runtime';
-export { createBrowserPreview, inspectStyles } from './browser-runtime';
+import { mountFillPdf } from './fill-pdf-app';
+import { isThemeColor, isThemeFontStack, renderThemeColors, renderThemeFonts } from './theme-pickers';
+import { createBrowserPreview, inspectStyles } from './browser-runtime';
+
 const preview = createBrowserPreview();
-export const renderBrowserPage = preview.render;
-export const disposeBrowserPage = preview.dispose;
-export const invalidateBrowserPage = preview.invalidate;
-export const showBrowserError = preview.showError;
+
+// The playground page reads these through window.FacetPlayground. The bundle is
+// an ES module, so nothing is exposed as a global unless it is assigned here.
+export const FacetPlayground = {
+  mountFillPdf,
+  isThemeColor,
+  isThemeFontStack,
+  renderThemeColors,
+  renderThemeFonts,
+  createBrowserPreview,
+  inspectStyles,
+  renderBrowserPage: preview.render,
+  disposeBrowserPage: preview.dispose,
+  invalidateBrowserPage: preview.invalidate,
+  showBrowserError: preview.showError,
+};
+
+declare global {
+  interface Window { FacetPlayground: typeof FacetPlayground }
+}
+
+window.FacetPlayground = FacetPlayground;

@@ -1,10 +1,9 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { extname, join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { createPackageHandler } from '@flanksource/page-runtime/dev';
 import { publishPackage } from '@flanksource/page-runtime/publication';
-import { browserRuntimeAssets } from '../server/playground-form-generated.js';
+import { playgroundAssets, readStaticFile } from '../server/playground-assets.js';
 import { sharedRuntimeCacheRoot } from './workspace.js';
 import { resolveRuntimeChain } from './chain.js';
 import { packagedBrowserPackages, upstreamOrigin, upstreamRegistry } from './browser-packages.js';
@@ -30,6 +29,7 @@ export async function startBrowserOrigin(options: {
 }): Promise<BrowserOrigin> {
   const host = new URL(options.hostOrigin);
   if (host.origin !== options.hostOrigin || !['http:', 'https:'].includes(host.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(host.hostname)) throw new Error('Automatic browser runtime requires an exact loopback origin; configure a hosted runtime origin for remote playgrounds');
+  const { runtimeDir } = await playgroundAssets();
   const installed = await packagedBrowserPackages((await resolveRuntimeChain()).roots);
   for (const root of options.themeRoots ?? []) await publishPackage({ libraryDir: root });
   const roots = [...new Set([
@@ -85,12 +85,15 @@ export async function startBrowserOrigin(options: {
       void installed.serve(request, response, { path: file, query: url.search, external });
       return;
     }
-    const file = path.startsWith('/frame/') ? 'bootstrap.html' : path.slice(1);
-    if (Object.hasOwn(browserRuntimeAssets, file)) {
-      response.writeHead(200, { 'content-type': file.endsWith('.html') ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', ...(file === 'sw.js' ? { 'service-worker-allowed': '/frame/' } : {}) });
-      response.end(request.method === 'HEAD' ? undefined : gunzipSync(Buffer.from(browserRuntimeAssets[file]!, 'base64')));
-    } else if (packages && path.startsWith('/_generations/')) void packages.handle(request, response);
-    else response.writeHead(404).end('Browser runtime asset not found');
+    if (packages && path.startsWith('/_generations/')) { void packages.handle(request, response); return; }
+    let file: string;
+    try { file = path.startsWith('/frame/') ? 'bootstrap.html' : decodeURIComponent(path.slice(1)); }
+    catch { response.writeHead(400).end('Invalid browser runtime asset encoding'); return; }
+    void readStaticFile(runtimeDir, file).then(asset => {
+      if (!asset) { response.writeHead(404).end('Browser runtime asset not found'); return; }
+      response.writeHead(200, { 'content-type': asset.contentType, 'cache-control': 'no-cache', ...(file === 'sw.js' ? { 'service-worker-allowed': '/frame/' } : {}) });
+      response.end(request.method === 'HEAD' ? undefined : asset.bytes);
+    }, error => { response.writeHead(500).end(String(error)); });
   });
   try { await new Promise<void>((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', done); }); }
   catch (error) { packages?.close(); throw error; }

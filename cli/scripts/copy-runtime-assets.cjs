@@ -10,6 +10,7 @@ function copyRuntimeAssets({ repoRoot, outDir }) {
     'styles.css': 'dist/styles.css',
     'page-sizes.json': 'src/types/page-sizes.json',
     'openapi.yaml': 'openapi.yaml',
+    'playground-assets.tgz': 'cli/assets/playground-assets.tgz',
     'mermaid.min.js': 'node_modules/mermaid/dist/mermaid.min.js',
     'facet-font-scale.mjs': 'postcss/facet-font-scale.mjs',
     'facet-redact.mjs': 'remark/facet-redact.mjs',

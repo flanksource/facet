@@ -17,8 +17,8 @@ import {
   handleFillSamples,
   handleFillSampleSchema,
   handleFillSampleData,
-  handlePlaygroundFormJs,
-  handlePlaygroundFormCss,
+  handlePlaygroundForm,
+  PLAYGROUND_FORM_PREFIX,
 } from './routes-fill.js';
 import { playgroundHtml } from './playground-html.js';
 import { RenderCache } from './render-cache.js';
@@ -49,7 +49,7 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
   const workspaceOrigins = new Map<string, { build: string; runtime: Promise<BrowserOrigin> }>();
   const themeWorkspace = config.themesDir ? new WorkspaceThemes(resolve(config.themesDir)) : undefined;
   if (themeWorkspace && config.skipModules) throw new Error('--themes-dir requires project modules; omit --skip-modules');
-  let htmlRuntime: ReturnType<typeof documentRuntime> | undefined;
+  let htmlRuntime: Awaited<ReturnType<typeof documentRuntime>> | undefined;
 
   if (config.skipModules) {
     await installedRuntime();
@@ -111,7 +111,7 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
     }
 
     if (/^\/runtime-assets\/[a-f0-9]{64}\/page-runtime\.js$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
-      htmlRuntime ??= documentRuntime();
+      htmlRuntime ??= await documentRuntime();
       if (htmlRuntime.path !== url.pathname) return new Response('Facet HTML runtime build not found', { status: 404 });
       return new Response(request.method === 'HEAD' ? null : new Uint8Array(htmlRuntime.bytes), {
         headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*' },
@@ -141,11 +141,8 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
     }
 
     // Fill-PDF playground assets + samples are public, like the playground HTML.
-    if (url.pathname === '/playground-form.js' && request.method === 'GET') {
-      return handlePlaygroundFormJs();
-    }
-    if (url.pathname === '/playground-form.css' && request.method === 'GET') {
-      return handlePlaygroundFormCss();
+    if (url.pathname.startsWith(PLAYGROUND_FORM_PREFIX) && ['GET', 'HEAD'].includes(request.method)) {
+      return handlePlaygroundForm(request);
     }
     if (url.pathname === '/fill-pdf/samples' && request.method === 'GET') {
       return handleFillSamples();

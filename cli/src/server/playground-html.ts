@@ -175,7 +175,7 @@ const HTML = `<!DOCTYPE html>
 ${PLAYGROUND_THEME_EDITOR_STYLES}
 ${WORKSPACE_THEME_STYLES}
   </style>
-  <link rel="stylesheet" href="/playground-form.css">
+  <link rel="stylesheet" href="/playground-form/playground-form.css">
 </head>
 <body data-workspace-themes="__WORKSPACE_THEMES__" data-editor-tab="template">
   <div class="toolbar">
@@ -308,7 +308,7 @@ ${PLAYGROUND_CONTROLS_SCRIPT}
 ${PLAYGROUND_RUNTIME_SCRIPT}
 ${PLAYGROUND_RENDER_SCRIPT}
   </script>
-  <script src="/playground-form.js"></script>
+  <script type="module" src="/playground-form/playground-form.js"></script>
   <script>
 ${PLAYGROUND_THEME_EDITOR_SCRIPT}
 ${WORKSPACE_THEME_SCRIPT}
@@ -347,8 +347,10 @@ ${WORKSPACE_THEME_SCRIPT}
     }
 
     // Apply URL state now that setMode (and all toolbar helpers) are defined.
-    // The example is applied later, once the Monaco editors exist.
-    initUrlRouting();
+    // The example is applied later, once the Monaco editors exist. The island is a
+    // module script, which runs after parsing but before DOMContentLoaded, so URL
+    // state that mounts it (mode=fill) must wait for that event.
+    document.addEventListener('DOMContentLoaded', initUrlRouting);
   </script>
 </body>
 </html>

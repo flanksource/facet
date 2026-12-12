@@ -49,6 +49,9 @@ function seaAssetPath(name: string): string | undefined {
 const ASSET_CANDIDATES = {
   'default-runtime.json': ['assets/default-runtime.json', `../../assets/runtimes/${runtimePlatformName()}/default-runtime.json`],
   'default-runtime.tgz': ['assets/default-runtime.tgz', `../../assets/runtimes/${runtimePlatformName()}/default-runtime.tgz`],
+  // Built by `pnpm run build:playground` (cli/scripts/pack-playground-assets.cjs): the Fill-PDF
+  // island's ES module output plus the page-runtime static files, unpacked once into the shared cache.
+  'playground-assets.tgz': ['assets/playground-assets.tgz', '../../assets/playground-assets.tgz'],
   'package.json': ['assets/package.json', '../../../package.json'],
   'openapi.yaml': ['assets/openapi.yaml', '../../../openapi.yaml'],
   'styles.css': ['assets/styles.css', '../../../dist/styles.css'],
@@ -88,5 +91,6 @@ export function assetPath(name: AssetName): string {
     try { return requireCjs.resolve(`@flanksource/facet-runtime-${platform}/${name}`); }
     catch (cause) { throw new Error(`Missing installed runtime for ${platform}; reinstall Facet with optional dependencies enabled or run make build in a source checkout`, { cause }); }
   }
+  if (name === 'playground-assets.tgz') throw new Error('Playground assets are not built; run: pnpm run build:playground');
   throw new Error(`Could not locate asset "${name}" relative to ${moduleDir}`);
 }

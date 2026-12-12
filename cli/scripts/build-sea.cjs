@@ -123,6 +123,7 @@ const seaConfig = {
   assets: {
     'default-runtime.json': join(runtime, 'default-runtime.json'),
     'default-runtime.tgz': join(runtime, 'default-runtime.tgz'),
+    'playground-assets.tgz': join(cliRoot, 'assets', 'playground-assets.tgz'),
     'package.json': join(repoRoot, 'package.json'),
     'styles.css': join(repoRoot, 'dist', 'styles.css'),
     'page-sizes.json': join(repoRoot, 'src', 'types', 'page-sizes.json'),
