@@ -8,14 +8,18 @@ const themeSource = readFileSync(
   'utf-8',
 );
 
-/** `H1: { fontSize: '22pt', ... }` -> 22 */
+/** `H1: { fontSize: '22pt', ... }` -> 22; `H1: { fontSize: '2.2em', ... }` -> 2.2 × Body's points */
 function themePoints(key: string): number | undefined {
   // Tolerates the `scaled('22pt')` wrapper: those values are inline styles that
   // no stylesheet transform can reach, so they carry the calc() themselves.
   const match = themeSource.match(
-    new RegExp(`\\b${key}:\\s*\\{[^}]*fontSize:\\s*(?:scaled\\()?'(\\d+(?:\\.\\d+)?)pt'`),
+    new RegExp(`\\b${key}:\\s*\\{[^}]*fontSize:\\s*(?:scaled\\()?'(\\d+(?:\\.\\d+)?)(pt|em)'`),
   );
-  return match ? Number(match[1]) : undefined;
+  if (!match) return undefined;
+  if (match[2] === 'pt') return Number(match[1]);
+  // Element sizes are em of the body text they sit in.
+  const body = themePoints('Body');
+  return body === undefined ? undefined : Math.round(Number(match[1]) * body * 100) / 100;
 }
 
 describe('type scale', () => {
