@@ -1,22 +1,78 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
+import puppeteer, { type Browser } from 'puppeteer-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processAlive } from '../utils/file-lease.js';
-import { acquireBrowser, browsersRoot, listBrowserInstances, stopBrowserInstances } from './pool.js';
+import { acquireBrowser, browsersRoot, listBrowserInstances, stopBrowserInstances, type BrowserInstance } from './pool.js';
+
+// Pass-through wrappers so a test can make one scan read fail the way a concurrent removal would.
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync), readdirSync: vi.fn(actual.readdirSync) };
+});
+const actualFs = await vi.importActual<typeof import('node:fs')>('node:fs');
 
 let cache: string;
+const children: ChildProcess[] = [];
+const servers: Server[] = [];
+const sockets: Socket[] = [];
 beforeEach(() => {
   mkdirSync(resolve('../.tmp'), { recursive: true });
   cache = realpathSync(mkdtempSync(resolve('../.tmp/browser-pool-')));
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.mocked(readFileSync).mockReset();
+  vi.mocked(readdirSync).mockReset();
   vi.unstubAllEnvs();
+  for (const child of children.splice(0)) child.kill('SIGKILL');
+  for (const socket of sockets.splice(0)) socket.destroy();
+  for (const server of servers.splice(0)) server.close();
   await stopBrowserInstances({ cache, all: true, waitMs: 5_000 });
   rmSync(cache, { recursive: true, force: true });
 });
 
 const hour = 3_600_000;
 const pids = () => listBrowserInstances(cache).map(instance => instance.pid);
+const gone = () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+
+/** An idle process that is not Chrome, or one whose command line names `profile` the way a pooled Chrome's does. */
+async function startProcess(profile?: string): Promise<number> {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)', ...profile ? ['--', `--user-data-dir=${profile}`] : []], { stdio: 'ignore' });
+  children.push(child);
+  await vi.waitFor(() => expect(child.pid).toBeDefined());
+  return child.pid!;
+}
+
+/** A TCP endpoint that accepts connections and never answers, like a Chrome that stopped responding. */
+async function startSilentEndpoint(): Promise<string> {
+  const server = createServer(socket => { sockets.push(socket); });
+  servers.push(server);
+  await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening));
+  return `ws://127.0.0.1:${(server.address() as AddressInfo).port}/devtools/browser/silent`;
+}
+
+const refusedEndpoint = 'ws://127.0.0.1:1/devtools/browser/refused';
+
+/** The directory of a pooled instance that a previous facet process left behind, with its profile. */
+function plantInstanceDirectory(pool = join(browsersRoot(cache), 'planted')): string {
+  const root = join(pool, 'instances', `planted-${Math.random().toString(16).slice(2)}`);
+  mkdirSync(join(root, 'profile'), { recursive: true });
+  return root;
+}
+
+function recordInstance(root: string, record: { pid: number; wsEndpoint: string }): void {
+  const instance: BrowserInstance = { schema: 1, id: root, ...record, chromePath: '/opt/chrome', sandbox: false, startedAt: new Date().toISOString() };
+  writeFileSync(join(root, 'instance.json'), JSON.stringify(instance));
+}
+
+function plantInstance(options: { pool?: string; pid: number; wsEndpoint: string }): string {
+  const root = plantInstanceDirectory(options.pool);
+  recordInstance(root, options);
+  return root;
+}
 
 describe('acquireBrowser', () => {
   it('keeps Chrome running after a render releases it and reuses it for the next render', async () => {
@@ -104,6 +160,62 @@ describe('acquireBrowser', () => {
     expect(existsSync(browsersRoot(cache))).toBe(false);
   });
 
+  it('rejects with the spawn error, and leaves no instance behind, when Chrome cannot be executed', async () => {
+    const chrome = join(cache, 'not-executable-chrome');
+    writeFileSync(chrome, '#!/bin/sh\n');
+    chmodSync(chrome, 0o644);
+    vi.stubEnv('PUPPETEER_EXECUTABLE_PATH', '');
+    vi.stubEnv('CHROME_PATH', chrome);
+    vi.stubEnv('FACET_LOW_PRIORITY', '0');
+
+    await expect(acquireBrowser({ cache })).rejects.toThrow(/EACCES/);
+
+    expect(readdirSync(join(browsersRoot(cache), readdirSync(browsersRoot(cache))[0]!, 'instances'))).toEqual([]);
+  });
+
+  it('does not close a Chrome another render holds when a second connection to it fails', async () => {
+    const held = await acquireBrowser({ cache });
+    const [pid] = pids();
+    vi.spyOn(puppeteer, 'connect').mockRejectedValueOnce(new Error('socket hang up'));
+
+    await expect(acquireBrowser({ cache })).rejects.toThrow(/another render/);
+
+    const page = await held.newPage();
+    await page.close();
+    expect({ alive: processAlive(pid!), instances: pids(), leases: listBrowserInstances(cache)[0]?.leases }).toEqual({ alive: true, instances: [pid], leases: 1 });
+    await held.close();
+  });
+
+  it('disconnects and releases the lease when the render context cannot be created, then rethrows', async () => {
+    const connect = puppeteer.connect.bind(puppeteer);
+    let connected: Browser | undefined;
+    vi.spyOn(puppeteer, 'connect').mockImplementationOnce(async options => {
+      connected = await connect(options);
+      vi.spyOn(connected, 'createBrowserContext').mockRejectedValueOnce(new Error('Target closed'));
+      return connected;
+    });
+
+    await expect(acquireBrowser({ cache })).rejects.toThrow('Target closed');
+
+    expect({ leases: listBrowserInstances(cache)[0]?.leases, connected: connected!.connected }).toEqual({ leases: 0, connected: false });
+  });
+
+  it('replaces an unresponsive instance without signalling a process that is not that Chrome', async () => {
+    await (await acquireBrowser({ cache })).close();
+    const pool = join(listBrowserInstances(cache)[0]!.root, '..', '..');
+    await stopBrowserInstances({ cache });
+    const stranger = await startProcess();
+    const planted = plantInstance({ pool, pid: stranger, wsEndpoint: refusedEndpoint });
+
+    const replacement = await acquireBrowser({ cache });
+    await (await replacement.newPage()).close();
+    await replacement.close();
+
+    expect({ strangerAlive: processAlive(stranger), plantedLeft: existsSync(planted), instances: pids().length }).toEqual({ strangerAlive: true, plantedLeft: false, instances: 1 });
+  });
+});
+
+describe('stopBrowserInstances', () => {
   it('stop closes idle instances and removes their profiles', async () => {
     await (await acquireBrowser({ cache })).close();
     const [instance] = listBrowserInstances(cache);
@@ -112,5 +224,51 @@ describe('acquireBrowser', () => {
 
     expect({ stopped: stopped.map(entry => entry.pid), alive: processAlive(instance!.pid), profile: existsSync(join(instance!.root, 'profile')) })
       .toEqual({ stopped: [instance!.pid], alive: false, profile: false });
+  });
+
+  it('terminates a Chrome that accepts the connection but never answers the close, once the close timeout passes', async () => {
+    const wsEndpoint = await startSilentEndpoint();
+    const root = plantInstanceDirectory();
+    const pid = await startProcess(join(root, 'profile'));
+    recordInstance(root, { pid, wsEndpoint });
+    const started = Date.now();
+
+    const stopped = await stopBrowserInstances({ cache, closeTimeoutMs: 300 });
+
+    expect({ stopped: stopped.length, alive: processAlive(pid), withinTimeout: Date.now() - started < 5_000, root: existsSync(root) })
+      .toEqual({ stopped: 1, alive: false, withinTimeout: true, root: false });
+  }, 20_000);
+
+  it('removes the record of a pid that another process now uses without signalling it', async () => {
+    const stranger = await startProcess();
+    const root = plantInstance({ pid: stranger, wsEndpoint: refusedEndpoint });
+
+    const stopped = await stopBrowserInstances({ cache, closeTimeoutMs: 300 });
+
+    expect({ stopped: stopped.length, strangerAlive: processAlive(stranger), root: existsSync(root) }).toEqual({ stopped: 1, strangerAlive: true, root: false });
+  });
+});
+
+describe('listBrowserInstances', () => {
+  it('skips an instance whose manifest disappears during the scan', () => {
+    plantInstance({ pid: process.pid, wsEndpoint: refusedEndpoint });
+    vi.mocked(readFileSync).mockImplementationOnce(() => { throw gone(); });
+
+    expect(listBrowserInstances(cache)).toEqual([]);
+  });
+
+  it('counts no leases for an instance whose lease directory disappears during the scan', () => {
+    const root = plantInstance({ pid: process.pid, wsEndpoint: refusedEndpoint });
+    mkdirSync(join(root, 'leases'));
+    vi.mocked(readdirSync).mockImplementationOnce(actualFs.readdirSync as never).mockImplementationOnce(actualFs.readdirSync as never).mockImplementationOnce(() => { throw gone(); });
+
+    expect(listBrowserInstances(cache).map(instance => instance.leases)).toEqual([0]);
+  });
+
+  it('still fails on read errors other than a disappearing entry', () => {
+    plantInstance({ pid: process.pid, wsEndpoint: refusedEndpoint });
+    vi.mocked(readFileSync).mockImplementationOnce(() => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); });
+
+    expect(() => listBrowserInstances(cache)).toThrow(/EACCES/);
   });
 });

@@ -190,10 +190,11 @@ export async function publishNamedRuntime(options: {
   git?: RuntimeBuildGit | undefined;
   links?: RuntimeLink[] | undefined;
   npm?: true | undefined;
-  requires?: RuntimeRequirements | undefined;
+  /** The ranges the render chain must satisfy; a function is called once `prepare` has finished, for ranges only the prepared runtime knows. */
+  requires?: RuntimeRequirements | (() => RuntimeRequirements | undefined) | undefined;
   prepare: (root: string) => Promise<RuntimeManifest['browserPackages']>;
 }): Promise<NamedRuntime> {
-  const { cache, name, version, artifactBuiltAt, git, links, npm, requires, prepare } = options;
+  const { cache, name, version, artifactBuiltAt, git, links, npm, prepare } = options;
   if (version === latestVersion) throw new Error(`${latestVersion} selects the newest build of a runtime and cannot be published as a version`);
   if (parseRuntimeSelector(`${name}@${version}`).name !== name) throw new Error(`Invalid runtime name ${name}`);
   const metadata = {
@@ -204,8 +205,11 @@ export async function publishNamedRuntime(options: {
   const root = nameRoot(canonicalStore(cache), name);
   mkdirSync(root, { recursive: true });
   const staging = mkdtempSync(join(root, '.build-'));
+  // Held from before the lock is released until this call returns, so a publication that supersedes this build meanwhile cannot prune it.
+  let releaseNewBuild = () => {};
   try {
     const browserPackages = await prepare(staging);
+    const requires = typeof options.requires === 'function' ? options.requires() : options.requires;
     const published = await withRuntimeLock(root, () => {
       const build: RuntimeBuild = { id: randomUUID(), version, builtAt: new Date().toISOString(), ...metadata };
       const manifest: RuntimeManifest = { schema: 1, ...build, name, platform: runtimePlatformName(), abi: process.versions.modules, contract: RUNTIME_CONTRACT, ...(requires && { requires }), browserPackages };
@@ -216,13 +220,15 @@ export async function publishNamedRuntime(options: {
       const destination = join(versionRoot, build.id);
       writeFileSync(join(staging, manifestFile), JSON.stringify(manifest, null, 2));
       renameSync(staging, destination);
-      try { writeIndex(root, [build, ...versions]); }
-      catch (error) { rmSync(destination, { recursive: true }); throw error; }
+      try {
+        releaseNewBuild = takeLease(join(destination, '.leases'));
+        writeIndex(root, [build, ...versions]);
+      } catch (error) { releaseNewBuild(); rmSync(destination, { recursive: true }); throw error; }
       return { ...manifest, root: destination };
     });
     await pruneSupersededBuilds(cache, name);
     return published;
-  } finally { rmSync(staging, { recursive: true, force: true }); }
+  } finally { releaseNewBuild(); rmSync(staging, { recursive: true, force: true }); }
 }
 
 function openBuild(root: string, managed: boolean): NamedRuntime & { close(): void } {

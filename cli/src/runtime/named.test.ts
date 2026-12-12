@@ -141,14 +141,16 @@ describe('named runtimes', () => {
     const folder = join(cache, 'exported');
     cpSync(original.root, folder, { recursive: true });
     await deleteNamedRuntime(cache, name);
-    mkdirSync(join(folder, '.leases'));
+    const sourceLease = join('.leases', '999999999-source');
+    mkdirSync(join(folder, '.leases'), { recursive: true });
+    writeFileSync(join(folder, sourceLease), '');
     symlinkSync('marker', join(folder, 'entry'));
     const sourceManifest = readFileSync(join(folder, 'facet-runtime.json'), 'utf8');
     const { stdout } = await runtimeCommand('install', folder);
     const installed = stdout.trim();
     expect(statSync(join(installed, 'marker')).ino).not.toBe(statSync(join(folder, 'marker')).ino);
     expect(readFileSync(join(folder, 'facet-runtime.json'), 'utf8')).toBe(sourceManifest);
-    expect(existsSync(join(installed, '.leases'))).toBe(false);
+    expect(existsSync(join(installed, sourceLease))).toBe(false);
     rmSync(folder, { recursive: true });
 
     const runtime = await openNamedRuntime({ cache, selector: `${name}@${version}` });

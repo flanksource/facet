@@ -64,4 +64,24 @@ describe('playgroundHtml', () => {
     expect(html).not.toContain('"/playground-form.css"');
     expect(html).toContain("document.addEventListener('DOMContentLoaded', initUrlRouting);");
   });
+
+  it('mounts the Fill-PDF panel once the island is ready when Fill PDF was selected before the module ran', () => {
+    const html = playgroundHtml('1.2.3');
+    const mountFn = html.slice(html.indexOf('function mountFillIfSelected()'), html.indexOf('function setMode(mode)'));
+    const setModeFn = html.slice(html.indexOf('function setMode(mode)'), html.indexOf('// Apply URL state'));
+    expect({
+      mountsOnlyInFillMode: mountFn.includes("classList.contains('mode-fill')"),
+      mountsOnce: mountFn.includes('__fillMounted = true'),
+      setModeUsesHelper: setModeFn.includes('mountFillIfSelected();'),
+      mountsOnReadiness: html.includes("document.addEventListener('DOMContentLoaded', mountFillIfSelected);"),
+      readinessListenerBeforeRouting:
+        html.indexOf("'DOMContentLoaded', mountFillIfSelected") < html.indexOf("'DOMContentLoaded', initUrlRouting"),
+    }).toEqual({
+      mountsOnlyInFillMode: true,
+      mountsOnce: true,
+      setModeUsesHelper: true,
+      mountsOnReadiness: true,
+      readinessListenerBeforeRouting: true,
+    });
+  });
 });

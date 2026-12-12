@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { hasLiveLeases } from '../utils/file-lease.js';
 import { environmentSchema } from './environment.js';
 import { listNamedRuntimes, pruneSupersededBuilds } from './named.js';
 
@@ -43,8 +44,9 @@ function environmentUse(directory: string): number | undefined {
 
 /**
  * Lists, and unless `dryRun` removes, what no render can use again: builds a newer publication superseded
- * that no process holds, extracted runtimes of other CLI builds, composed graphs whose runtimes are gone,
- * environments of an earlier schema or unused for `unusedFor`, and directories of removed features.
+ * that no process holds, extracted runtimes of other CLI builds that no process holds, composed graphs whose
+ * runtimes are gone, environments of an earlier schema or unused for `unusedFor` that no process holds, and
+ * directories of removed features.
  */
 export async function pruneRuntimeCache(options: PruneOptions): Promise<PrunedEntry[]> {
   const { cache, currentPayload, unusedFor, dryRun = false, now = Date.now() } = options;
@@ -60,19 +62,22 @@ export async function pruneRuntimeCache(options: PruneOptions): Promise<PrunedEn
     for (const path of paths) pruned.push({ kind: 'named build', path, bytes: sizes.get(path) ?? 0 });
   }
   const removed = new Set(pruned.map(entry => entry.path));
+  // A payload or `<sha>.tmp-<uuid>` extraction another CLI is using holds a lease; one whose process exited does not.
   for (const entry of entries(join(cache, 'runtimes')).filter(entry => entry.isDirectory() && entry.name !== currentPayload)) {
     const path = join(cache, 'runtimes', entry.name);
+    if (hasLiveLeases(join(path, '.leases'))) continue;
     removed.add(path);
     remove('shipped runtime', path);
   }
-  for (const entry of entries(join(cache, 'graphs')).filter(entry => entry.isDirectory())) {
+  // `graphs/.<id>-…` is a graph its loader is still composing.
+  for (const entry of entries(join(cache, 'graphs')).filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))) {
     const path = join(cache, 'graphs', entry.name);
     if (graphRoots(path).some(root => removed.has(root) || !existsSync(root))) remove('graph', path);
   }
   for (const entry of entries(join(cache, 'environments')).filter(entry => entry.isDirectory())) {
     const path = join(cache, 'environments', entry.name);
-    // A held `<identity>.lock` means an install or render of that environment is in progress.
-    if (existsSync(join(cache, 'environments', `${entry.name.slice(0, 64)}.lock`))) continue;
+    // A held `<identity>.lock` means an install of that environment is in progress; a lease means a render reads it.
+    if (existsSync(join(cache, 'environments', `${entry.name.slice(0, 64)}.lock`)) || hasLiveLeases(join(path, '.leases'))) continue;
     const used = environmentUse(path);
     if (used === undefined || now - used > unusedFor) remove('environment', path);
   }

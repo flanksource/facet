@@ -329,6 +329,12 @@ ${WORKSPACE_THEME_SCRIPT}
         workspaceThemeEditor.refresh();
       } else openPaletteEditor();
     }
+    function mountFillIfSelected() {
+      if (__fillMounted || !document.body.classList.contains('mode-fill')) return;
+      if (!window.FacetPlayground || !window.FacetPlayground.mountFillPdf) return;
+      window.FacetPlayground.mountFillPdf('#fill-pdf-root');
+      __fillMounted = true;
+    }
     function setMode(mode) {
       const fill = mode === 'fill';
       document.body.classList.toggle('mode-fill', fill);
@@ -338,10 +344,7 @@ ${WORKSPACE_THEME_SCRIPT}
         button.classList.toggle('active', active);
         button.setAttribute('aria-pressed', String(active));
       }
-      if (fill && !__fillMounted && window.FacetPlayground && window.FacetPlayground.mountFillPdf) {
-        window.FacetPlayground.mountFillPdf('#fill-pdf-root');
-        __fillMounted = true;
-      }
+      mountFillIfSelected();
       updateThemeEditor();
       writeUrlState();
     }
@@ -349,7 +352,10 @@ ${WORKSPACE_THEME_SCRIPT}
     // Apply URL state now that setMode (and all toolbar helpers) are defined.
     // The example is applied later, once the Monaco editors exist. The island is a
     // module script, which runs after parsing but before DOMContentLoaded, so URL
-    // state that mounts it (mode=fill) must wait for that event.
+    // state that mounts it (mode=fill) must wait for that event. A "Fill PDF" click
+    // made before the module ran only flips the mode; mount it here once the island
+    // exists so the panel is never left empty.
+    document.addEventListener('DOMContentLoaded', mountFillIfSelected);
     document.addEventListener('DOMContentLoaded', initUrlRouting);
   </script>
 </body>

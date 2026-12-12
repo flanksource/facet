@@ -4,7 +4,7 @@ import { satisfies, valid } from 'semver';
 import { snapshotPackageManifest } from '../builders/consumer-dependencies.js';
 import { resolveRuntimeChain, runtimeSelection, type ChainLink } from '../runtime/chain.js';
 import { installedRuntimePayload } from '../runtime/installed.js';
-import { clicky, facet } from '../runtime/layers.js';
+import { clicky, facet, readRuntimeLayers } from '../runtime/layers.js';
 import type { NamedRuntime } from '../runtime/named.js';
 
 function managedVersions(versions?: Record<string, string>): Record<string, string> {
@@ -16,15 +16,21 @@ function managedVersions(versions?: Record<string, string>): Record<string, stri
   return { [facet]: facetVersion, [clicky]: clickyVersion };
 }
 
-/** A registered runtime is a published release when npm built it from a clean tag, or it ships the published document runtime. */
-function releasedRuntime(runtime: Pick<NamedRuntime, 'root' | 'npm' | 'git' | 'links'>, version: string): boolean {
+/**
+ * A registered runtime is a published release when npm built it from a clean tag, or it ships the published document runtime.
+ * Its Git state describes the Facet checkout it was built from, so the tag is compared with the Facet version the runtime
+ * provides, not its registration label: `clicky-ui` copies of the shipped runtime are labelled with the Clicky UI version.
+ */
+function releasedRuntime(runtime: Pick<NamedRuntime, 'root' | 'npm' | 'git' | 'links'>): boolean {
   if (!runtime.npm || runtime.git?.dirty || runtime.links) return false;
-  return runtime.git ? runtime.git.tag === `v${version}` : existsSync(join(runtime.root, 'node_modules', facet, 'dist/page-runtime.js'));
+  if (!runtime.git) return existsSync(join(runtime.root, 'node_modules', facet, 'dist/page-runtime.js'));
+  const facetVersion = readRuntimeLayers(runtime.root)?.versions[facet];
+  if (!facetVersion) throw new Error(`Runtime ${runtime.root} records Git provenance but does not provide ${facet}; rebuild or reinstall it`);
+  return runtime.git.tag === `v${facetVersion}`;
 }
 
 function releasedLink(link: ChainLink): boolean {
-  // A runtime is tagged with its own version: Facet's for one that provides both libraries.
-  if (link.runtime) return releasedRuntime(link.runtime, link.runtime.version);
+  if (link.runtime) return releasedRuntime(link.runtime);
   const payload = installedRuntimePayload();
   return !!payload.npm && payload.git?.tag === `v${payload.facetVersion}` && !payload.git.dirty;
 }

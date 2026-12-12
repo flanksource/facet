@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { hasLiveLeases } from '../utils/file-lease.js';
 import { Logger } from '../utils/logger.js';
 import { ensureEnvironment } from './environment.js';
 
@@ -68,6 +69,25 @@ describe('shared runtime dependency environments', () => {
     const ready = await ensureEnvironment(input);
     rmSync(join(ready.nodeModules, 'react'), { recursive: true });
     await expect(ensureEnvironment({ ...input, install: async () => { throw new Error('unexpected install'); } })).rejects.toThrow(/react/);
+  });
+
+  it('checks peers against the current chain on a fresh install and on every cache hit', async () => {
+    const input = options();
+    const checked: string[] = [];
+    const checkPeers = (root: string) => { checked.push(root); };
+
+    const installed = await ensureEnvironment({ ...input, checkPeers });
+    const hit = await ensureEnvironment({ ...input, install: async () => { throw new Error('unexpected install'); }, checkPeers });
+
+    expect(checked).toEqual([installed.root, hit.root]);
+    await expect(ensureEnvironment({ ...input, checkPeers: () => { throw new Error('example-kit requires facet@^1'); } })).rejects.toThrow('example-kit requires facet@^1');
+  });
+
+  it('holds a reader lease on the environment it returns so a prune in another CLI keeps it', async () => {
+    const input = options();
+    const first = await ensureEnvironment(input);
+    const hit = await ensureEnvironment(input);
+    expect({ installed: hasLiveLeases(join(first.root, '.leases')), hit: hasLiveLeases(join(hit.root, '.leases')) }).toEqual({ installed: true, hit: true });
   });
 
   it('clears only the selected environment by publishing a new generation and preserves active readers', async () => {

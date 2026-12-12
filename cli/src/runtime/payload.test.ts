@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { materializeRuntime, type RuntimePayload } from './payload.js';
+import { hasLiveLeases } from '../utils/file-lease.js';
+import { extractVerifiedArchive, materializeRuntime, type RuntimePayload } from './payload.js';
 import { runtimePlatform } from './platform.js';
 
 const roots: string[] = [];
@@ -28,6 +29,17 @@ describe('installed runtime payloads', () => {
     rmSync(options.archive);
     expect(await materializeRuntime(options)).toEqual(first);
     expect(second).toEqual(first);
+  });
+  it('holds a reader lease on the extracted runtime so another CLI pruning the cache keeps it', async () => {
+    const options = fixture();
+    const runtime = await materializeRuntime(options);
+    expect(hasLiveLeases(join(runtime.root, '.leases'))).toBe(true);
+  });
+  it('leases the extraction directory while it is staged', async () => {
+    const options = fixture();
+    const staged: boolean[] = [];
+    await extractVerifiedArchive({ archive: options.archive, sha256: options.payload.sha256, root: join(options.cacheRoot, 'extracted'), label: 'Fixture', verify: directory => { staged.push(hasLiveLeases(join(directory, '.leases'))); } });
+    expect(staged[0]).toBe(true);
   });
   it('rejects modified payload bytes before publication', async () => {
     const options = fixture();

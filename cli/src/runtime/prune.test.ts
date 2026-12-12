@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -81,5 +82,58 @@ describe('pruneRuntimeCache', () => {
       superseded: false, current: true, payload: true, otherPayload: false, liveGraph: true, deadGraph: false,
       recent: true, unused: false, earlierLayout: false, installing: true,
     });
+  });
+});
+
+describe('pruneRuntimeCache leases', () => {
+  const deadPid = spawnSync(process.execPath, ['-e', '']).pid!;
+  const lease = (directory: string, pid: number) => write(join(directory, '.leases', `${pid}-0`));
+
+  it('keeps shipped runtimes and extraction directories another CLI still reads, and removes the ones whose reader exited', async () => {
+    const payloads = {
+      current: join(cache, 'runtimes', 'current'),
+      held: join(cache, 'runtimes', 'held'),
+      released: join(cache, 'runtimes', 'released'),
+      extracting: join(cache, 'runtimes', `${identity('e')}.tmp-6f1b1c5e-0000-4000-8000-000000000001`),
+      abandoned: join(cache, 'runtimes', `${identity('f')}.tmp-6f1b1c5e-0000-4000-8000-000000000002`),
+    };
+    for (const path of Object.values(payloads)) write(join(path, 'node_modules/marker'));
+    lease(payloads.held, process.pid);
+    lease(payloads.released, deadPid);
+    lease(payloads.extracting, process.pid);
+    lease(payloads.abandoned, deadPid);
+
+    const pruned = await pruneRuntimeCache({ cache, currentPayload: 'current', unusedFor: 30 * day, now });
+
+    expect({
+      pruned: pruned.map(({ kind, path }) => `${kind} ${path}`).sort(),
+      kept: Object.fromEntries(Object.entries(payloads).map(([key, path]) => [key, existsSync(path)])),
+    }).toEqual({
+      pruned: [`shipped runtime ${payloads.released}`, `shipped runtime ${payloads.abandoned}`].sort(),
+      kept: { current: true, held: true, released: false, extracting: true, abandoned: false },
+    });
+  });
+
+  it('does not read a graph directory its loader is still staging', async () => {
+    const staging = join(cache, 'graphs', '.abc123-XyZ');
+    write(join(staging, 'graph.json'), '{"roots":');
+    const dead = join(cache, 'graphs', 'dead');
+    write(join(dead, 'graph.json'), JSON.stringify({ roots: [{ root: join(cache, 'runtimes', 'gone') }] }));
+
+    const pruned = await pruneRuntimeCache({ cache, currentPayload: 'current', unusedFor: 30 * day, now });
+
+    expect({ pruned: pruned.map(({ kind, path }) => `${kind} ${path}`), staging: existsSync(staging), dead: existsSync(dead) })
+      .toEqual({ pruned: [`graph ${dead}`], staging: true, dead: false });
+  });
+
+  it('keeps an environment a render still reads however long ago it was last used, and removes it once the reader exits', async () => {
+    const read = environment(identity('a'), { schema: environmentSchema, usedDaysAgo: 90 });
+    const released = environment(identity('b'), { schema: environmentSchema, usedDaysAgo: 90 });
+    lease(read, process.pid);
+    lease(released, deadPid);
+
+    await pruneRuntimeCache({ cache, currentPayload: 'current', unusedFor: 30 * day, now });
+
+    expect({ read: existsSync(read), released: existsSync(released) }).toEqual({ read: true, released: false });
   });
 });
