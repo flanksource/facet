@@ -1,14 +1,13 @@
-import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
-import { validRange } from 'semver';
+import { Range, validRange } from 'semver';
 import { snapshotPackageManifest } from '../builders/consumer-dependencies.js';
 import { assetPath } from '../utils/assets.js';
 import type { RuntimeBuildProgress } from './build-progress.js';
 import { installModules } from './install.js';
+import { installProjectPackage, packDirectory } from './project-package.js';
 import { createDefaultModulePackageJson, defaultModuleNpmrc, type EmbeddedFacetPackage } from './manifest.js';
 import { publishNamedRuntime, type NamedRuntime, type RuntimeRequirements } from './named.js';
 import { toolPath } from './tools.js';
@@ -22,7 +21,6 @@ import { checkRequirements, extendRuntimeChain, loadRuntimeChain, resolveRuntime
 import { readPublishedGraph } from './published-graph.js';
 
 const compiler = '@flanksource/page-runtime-build';
-const run = promisify(execFile);
 
 interface ProjectPackage extends EmbeddedFacetPackage {
   name?: string;
@@ -47,7 +45,7 @@ async function snapshotLocalSpecs(options: { root: string; manifest: Record<stri
       mkdirSync(dirname(target), { recursive: true });
       if (statSync(source).isDirectory()) {
         progress.detail(`Packing local package from ${source}`);
-        await run('pnpm', ['--config.ignoreScripts=true', 'pack', '--out', target], { cwd: source });
+        await packDirectory(source, target);
       } else {
         progress.detail(`Copying local package archive ${source}`);
         copyFileSync(source, target);
@@ -115,17 +113,33 @@ export async function buildManagedRuntime(options: { name: string; version: stri
   return runtime;
 }
 
+/** One alternative of a range as its sorted, distinct comparators (`>=1.0.0`, `<2.0.0-0`), the unit a conjunction joins. */
+type Conjunction = string[];
+
+const distinct = (conjunctions: Conjunction[]) => [...new Map(conjunctions.map(conjunction => [conjunction.join(' '), conjunction])).values()];
+
+/** The comparator sets of a range, parsed as `checkRequirements` matches it, so hyphen, caret and tilde ranges keep their meaning once joined. */
+function alternativesOf(library: string, range: string): Conjunction[] {
+  if (!validRange(range)) throw new Error(`Invalid ${library} range "${range}"`);
+  return distinct(new Range(range, { includePrerelease: true }).set.map(comparators => [...new Set(comparators.map(comparator => comparator.value).filter(Boolean))].sort()));
+}
+
 /**
  * A range every one of `ranges` accepts. A semver range has no parentheses, so each range's `||`
- * alternatives are distributed over the others: `(a || b)` and `c` become `a c || b c`.
+ * alternatives are distributed over the others: `(a || b)` and `c` become `a c || b c`. Repeated ranges
+ * and repeated intermediate conjunctions are dropped, so the expansion is bounded by the distinct ones.
  */
 function intersectRanges(library: string, ranges: string[]): string {
-  const alternatives = ranges.map(range => {
-    if (!validRange(range)) throw new Error(`Invalid ${library} range "${range}"`);
-    return range.split('||').map(alternative => alternative.trim());
-  });
-  const combinations = alternatives.reduce<string[][]>((all, choices) => all.flatMap(prefix => choices.map(choice => [...prefix, choice])), [[]]);
-  return [...new Set(combinations.map(parts => [...new Set(parts)].join(' ')))].join(' || ');
+  const distinctRanges = new Map(ranges.map(range => {
+    const alternatives = alternativesOf(library, range);
+    return [alternatives.map(conjunction => conjunction.join(' ')).sort().join(' || '), alternatives] as const;
+  }));
+  if (distinctRanges.size === 1) return ranges[0]!;
+  const combinations = [...distinctRanges.values()].reduce<Conjunction[]>(
+    (all, choices) => distinct(all.flatMap(prefix => choices.map(choice => [...new Set([...prefix, ...choice])].sort()))),
+    [[]],
+  );
+  return combinations.map(conjunction => conjunction.join(' ') || '*').join(' || ');
 }
 
 /**
@@ -189,7 +203,9 @@ export async function buildProjectRuntime(options: { project: string; version?: 
       rmSync(join(root, 'package-snapshots'), { recursive: true, force: true });
       requires = projectRequirements(pkg, extras.map(dependency => JSON.parse(readFileSync(join(root, 'node_modules', dependency, 'package.json'), 'utf8')) as ProjectPackage));
       checkRequirements({ name, version, requires }, chain.links);
-      const layers = await buildProjectLayer({ root, api, progress, npmrc, extras, chainModules: base.nodeModules, project: { name, version }, inherited: { versions: inherited, browserPackages: chainPackages } });
+      progress.detail(`Adding ${selector} itself`);
+      await installProjectPackage({ source: project, root, name, version });
+      const layers = await buildProjectLayer({ root, api, progress, npmrc, extras: [...extras, name], chainModules: base.nodeModules, inherited: { versions: inherited, browserPackages: chainPackages } });
       rmSync(join(root, '.runtime-pins'), { recursive: true, force: true });
       readPublishedGraph(extendRuntimeChain(chain, [{ directory: root, layers, libraries: [] }]).roots);
       progress.stage('publish', `Publishing ${selector}`);

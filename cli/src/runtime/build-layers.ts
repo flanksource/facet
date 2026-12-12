@@ -123,17 +123,26 @@ export function checkMissingPeers(options: { root: string; names: string[]; chai
 }
 
 /**
- * Builds the layer a project adds on top of a render chain: the browser exports and packages of its own
- * dependencies, nothing the chain provides. `inherited` are the chain's versions and browser packages;
- * `project` is the package being built, recorded so a render that depends on it does not install it again.
+ * Validates packages installed without their peers against a render chain: a peer the chain provides must
+ * be compatible, and a mandatory peer must be provided by the install or the chain, not left unresolved.
+ */
+export function checkEnvironmentPeers(options: { root: string; names: string[]; inherited: Record<string, string>; chainModules: string }): void {
+  checkProjectPeers(options.root, options.names, options.inherited);
+  checkMissingPeers(options);
+}
+
+/**
+ * Builds the layer a project adds on top of a render chain: the browser exports and packages of the
+ * `extras` installed in `root`, nothing the chain provides. They are the project's dependencies and the
+ * project package itself, so a template that depends on the project imports it from the runtime.
+ * `inherited` are the chain's versions and browser packages.
  */
 export async function buildProjectLayer(options: BuildOptions & {
-  extras: string[]; chainModules: string; project: { name: string; version: string };
+  extras: string[]; chainModules: string;
   inherited: { versions: Record<string, string>; browserPackages: RuntimeLayers['browserPackages'] };
 }): Promise<RuntimeLayers> {
-  const { root, api, progress, extras, inherited, project } = options;
-  checkProjectPeers(root, extras, inherited.versions);
-  checkMissingPeers({ root, names: extras, chainModules: options.chainModules });
+  const { root, api, progress, extras, inherited } = options;
+  checkEnvironmentPeers({ root, names: extras, inherited: inherited.versions, chainModules: options.chainModules });
   const versions = { ...inherited.versions };
   progress.stage('browser', 'Assembling project dependency exports');
   return withChainPeers({ root, chainModules: options.chainModules, run: async () => {
@@ -142,7 +151,7 @@ export async function buildProjectLayer(options: BuildOptions & {
     const prepared = await prepareBrowserPackages({ ...options, supplemental: [layer], inherited: inherited.browserPackages, extras: extras.filter(name => Object.hasOwn(browserCatalog.versions, name)) });
     // An inherited package stays listed when the project wrote files under it, where the graph looks for them.
     const browserPackages = Object.fromEntries(Object.entries(prepared).filter(([id, entry]) => !Object.hasOwn(inherited.browserPackages, id) || existsSync(join(root, entry.path))));
-    const own = { [project.name]: project.version, ...Object.fromEntries(extras.map(name => [name, JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version as string])) };
+    const own = Object.fromEntries(extras.map(name => [name, JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version as string]));
     for (const [name, version] of Object.entries(versions)) if (!Object.hasOwn(inherited.versions, name)) own[name] = version;
     const layers = { versions: own, browserCatalog, browserPackages };
     writeFileSync(join(root, layersFile), JSON.stringify(layers, null, 2));

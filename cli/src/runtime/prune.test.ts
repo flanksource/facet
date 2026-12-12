@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { withFileLock } from '../utils/file-lease.js';
 import { environmentSchema } from './environment.js';
 import { openNamedRuntime, publishNamedRuntime } from './named.js';
 import { pruneRuntimeCache } from './prune.js';
@@ -49,7 +50,6 @@ async function layout() {
     recent: environment(identity('a'), { schema: environmentSchema, usedDaysAgo: 1 }),
     unused: environment(identity('b'), { schema: environmentSchema, usedDaysAgo: 40 }),
     earlierLayout: environment(identity('c'), { usedDaysAgo: 0 }),
-    installing: (() => { write(join(cache, 'environments', `${identity('d')}.lock`)); return environment(`${identity('d')}.tmp-1`, { usedDaysAgo: 90 }); })(),
   };
 }
 
@@ -73,15 +73,72 @@ describe('pruneRuntimeCache', () => {
     });
   });
 
-  it('removes what it lists and keeps the current runtime, live graph, recent and in-progress environments', async () => {
+  it('removes what it lists and keeps the current runtime, live graph and recent environments', async () => {
     const paths = await layout();
 
     await pruneRuntimeCache({ cache, currentPayload: 'current', unusedFor: 30 * day, now });
 
     expect(Object.fromEntries(Object.entries(paths).map(([key, path]) => [key, existsSync(path)]))).toEqual({
       superseded: false, current: true, payload: true, otherPayload: false, liveGraph: true, deadGraph: false,
-      recent: true, unused: false, earlierLayout: false, installing: true,
+      recent: true, unused: false, earlierLayout: false,
     });
+  });
+});
+
+/** Holds the lock file at `path` until the returned release is called. */
+async function holdLock(path: string): Promise<() => void> {
+  mkdirSync(dirname(path), { recursive: true });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await new Promise<void>((acquired, failed) => { withFileLock(path, () => { acquired(); return held; }).catch(failed); });
+  return release;
+}
+
+const settledWithin = (task: Promise<unknown>, ms: number) => Promise.race([task.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), ms))]);
+
+describe('pruneRuntimeCache and readers taking a lease', () => {
+  const sha = identity('a');
+  const payloads = () => ({
+    payload: join(cache, 'runtimes', sha),
+    extraction: join(cache, 'runtimes', `${sha}.tmp-6f1b1c5e-0000-4000-8000-000000000003`),
+  });
+
+  for (const kind of ['payload', 'extraction'] as const) {
+    it(`waits for a reader that holds the lock of a shipped runtime ${kind === 'payload' ? 'directory' : 'extraction'} and keeps what the reader leased`, async () => {
+      const path = payloads()[kind];
+      write(join(path, 'node_modules/marker'));
+      const release = await holdLock(join(cache, 'runtimes', `${sha}.lock`));
+
+      const pruning = pruneRuntimeCache({ cache, currentPayload: 'current', unusedFor: 30 * day, now });
+      const finishedWhileLocked = await settledWithin(pruning, 300);
+      write(join(path, '.leases', `${process.pid}-reader`));
+      release();
+      const pruned = await pruning;
+
+      expect({ finishedWhileLocked, pruned: pruned.map(entry => entry.path), kept: existsSync(path) }).toEqual({ finishedWhileLocked: false, pruned: [], kept: true });
+    });
+  }
+
+  it('waits for the install lock of an environment and keeps one a render leased and refreshed meanwhile', async () => {
+    const path = environment(identity('b'), { schema: environmentSchema, usedDaysAgo: 90 });
+    const release = await holdLock(join(cache, 'environments', `${identity('b')}.lock`));
+
+    const pruning = pruneRuntimeCache({ cache, currentPayload: 'current', unusedFor: 30 * day, now });
+    const finishedWhileLocked = await settledWithin(pruning, 300);
+    write(join(path, '.leases', `${process.pid}-reader`));
+    release();
+    const pruned = await pruning;
+
+    expect({ finishedWhileLocked, pruned: pruned.map(entry => entry.path), kept: existsSync(path) }).toEqual({ finishedWhileLocked: false, pruned: [], kept: true });
+  });
+
+  it('removes an environment whose installer died without releasing its lock', async () => {
+    const path = environment(`${identity('c')}.tmp-1`, { usedDaysAgo: 90 });
+    write(join(cache, 'environments', `${identity('c')}.lock`), String(spawnSync(process.execPath, ['-e', '']).pid));
+
+    await pruneRuntimeCache({ cache, currentPayload: 'current', unusedFor: 30 * day, now });
+
+    expect(existsSync(path)).toBe(false);
   });
 });
 

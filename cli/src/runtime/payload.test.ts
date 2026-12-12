@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { hasLiveLeases } from '../utils/file-lease.js';
 import { extractVerifiedArchive, materializeRuntime, type RuntimePayload } from './payload.js';
 import { runtimePlatform } from './platform.js';
+import { withEntryLock } from './retained-lease.js';
 
 const roots: string[] = [];
 function fixture() {
@@ -34,6 +35,20 @@ describe('installed runtime payloads', () => {
     const options = fixture();
     const runtime = await materializeRuntime(options);
     expect(hasLiveLeases(join(runtime.root, '.leases'))).toBe(true);
+  });
+  it('verifies and leases the runtime under the payload lock that a prune takes before it deletes', async () => {
+    const options = fixture();
+    const root = join(options.cacheRoot, 'runtimes', options.payload.sha256);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await new Promise<void>((acquired, failed) => { withEntryLock(root, () => { acquired(); return held; }).catch(failed); });
+
+    const materializing = materializeRuntime(options);
+    const finishedWhileLocked = await Promise.race([materializing.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 300))]);
+    release();
+    await materializing;
+
+    expect({ finishedWhileLocked, leased: hasLiveLeases(join(root, '.leases')) }).toEqual({ finishedWhileLocked: false, leased: true });
   });
   it('leases the extraction directory while it is staged', async () => {
     const options = fixture();
