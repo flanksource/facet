@@ -9,8 +9,12 @@ export function isStoreCorruptionError(output: string): boolean {
   return /ERR_PNPM_ENOENT/.test(output) && /(importPackage|reflink)/.test(output);
 }
 
-export async function installModules(root: string, options: { logger?: Logger; progress?: NodeJS.WritableStream; nodeLinker?: 'hoisted' | 'isolated' } = {}): Promise<string> {
-  const { logger, progress } = options;
+/**
+ * `autoInstallPeers: false` leaves peers to the render chain: a project layer installs only what the chain
+ * does not already provide, so it never carries its own copy of Facet, Clicky UI or React.
+ */
+export async function installModules(root: string, options: { logger?: Logger; progress?: NodeJS.WritableStream; nodeLinker?: 'hoisted' | 'isolated'; autoInstallPeers?: boolean } = {}): Promise<string> {
+  const { logger, progress, autoInstallPeers = true } = options;
   const nodeLinker = options.nodeLinker ?? 'hoisted';
   const manager = await resolvePackageManager(root);
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -18,7 +22,7 @@ export async function installModules(root: string, options: { logger?: Logger; p
     ...manifest.pnpm,
     packages: ['.'],
     nodeLinker,
-    autoInstallPeers: true,
+    autoInstallPeers,
     strictPeerDependencies: false,
     overrides: { ...manifest.resolutions, ...manifest.overrides, ...manifest.pnpm?.overrides },
   }));
@@ -28,6 +32,7 @@ export async function installModules(root: string, options: { logger?: Logger; p
     '--ignore-scripts',
     '--config.confirmModulesPurge=false',
     `--config.nodeLinker=${nodeLinker}`,
+    `--config.autoInstallPeers=${autoInstallPeers}`,
     // The staging lockfile is seeded from the shared module store, so it is
     // legitimately out of date with the project manifest being installed and
     // has to be re-resolved. `.npmrc` already asks for this, but the install

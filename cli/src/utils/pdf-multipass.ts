@@ -1,9 +1,10 @@
 import { renderElementPdf } from './pdf-overlay.js';
 import * as zlib from 'zlib';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef, rgb, StandardFonts } from 'pdf-lib';
-import type { Browser, BrowserContext, Page } from 'puppeteer-core';
+import type { BrowserContext, Page } from 'puppeteer-core';
+import type { RenderBrowser } from '../browser/chrome.js';
 
-type PageProvider = Browser | BrowserContext;
+type PageProvider = RenderBrowser | BrowserContext;
 import type { Logger } from './logger.js';
 import { setPreparedContent } from './browser-readiness.js';
 import { ELEMENT_SCALE, TEXT_SCALE } from './type-scale.js';

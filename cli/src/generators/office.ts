@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { GenerateOptions } from '../types.js';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { acquireBrowser } from '../browser/pool.js';
 import { Logger } from '../utils/logger.js';
 import { RenderTimings } from '../utils/performance.js';
 import { generateOfficeBuffer } from '../office/index.js';
@@ -15,7 +15,7 @@ async function generateOffice(options: GenerateOptions, format: 'docx' | 'pptx')
   const logger = new Logger(options.verbose);
   const timings = options.timings ?? new RenderTimings();
   const { html, outputName, consumerRoot } = await renderTemplateHTML({ options: { ...options, timings }, layout: officeLayout(format, options.fontSize) });
-  const browser = await launchBrowser();
+  const browser = await acquireBrowser({ logger });
   try {
     const buffer = await timings.measure(`${format}-generation`, () => generateOfficeBuffer({ browser, html, format, fontSize: options.fontSize, embedFormat: options.embedFormat, embedSize: options.embedSize, verbose: options.verbose, consumerRoot }));
     const outputDir = resolve(options.outputDir);

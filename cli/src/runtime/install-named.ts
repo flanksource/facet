@@ -1,5 +1,5 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { buildNamedRuntime } from './build-named.js';
+import { copyFileSync, readFileSync } from 'node:fs';
+import { buildManagedRuntime } from './build-named.js';
 import { createRuntimeBuildProgress, type RuntimeBuildProgress } from './build-progress.js';
 import { facetForClicky, parseRuntimeSpec, resolveRuntimeSpec, type RuntimeSpec, type RuntimeSpecVersion } from './npm-spec.js';
 import { assetPath } from '../utils/assets.js';
@@ -55,13 +55,7 @@ async function installSpecRuntime(options: { spec: RuntimeSpec; progress: Runtim
     }
     managed[facet] = facetVersion;
   }
-  const scratch = join(sharedRuntimeCacheRoot(), '.spec-projects');
-  mkdirSync(scratch, { recursive: true });
-  const project = mkdtempSync(join(scratch, `${spec.name}-`));
-  try {
-    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: `${spec.name}-runtime`, version, private: true }));
-    return await buildNamedRuntime({ name: spec.name, project, version, managed, progress });
-  } finally { rmSync(project, { recursive: true, force: true }); }
+  return buildManagedRuntime({ name: spec.name, version, managed, progress });
 }
 
 export async function installNamedRuntime(options: { source: string; link: boolean; report?: ((line: string) => void) | undefined; progress?: RuntimeBuildProgress }): Promise<NamedRuntime> {

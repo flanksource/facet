@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'puppeteer-core';
 import { PDFDocument } from 'pdf-lib';
-import { generatePDFBuffer, launchBrowser } from './pdf-generator.js';
+import { generatePDFBuffer } from './pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { generatePNGBuffer } from './png-generator.js';
 import { renderBrowserHTML } from './browser-html.js';
 import { pageSizeLayout } from './page-size-layout.js';

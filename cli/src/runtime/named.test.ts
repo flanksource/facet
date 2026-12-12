@@ -40,11 +40,11 @@ describe('named runtimes', () => {
     const empty = await listRuntimes();
     expect(empty.stdout).toBe('');
     expect(empty.stderr).toContain('No named Facet runtimes installed.');
-    expect(empty.stderr).toContain('facet runtime build my-runtime');
+    expect(empty.stderr).toContain('facet runtime build [project-dir]');
 
     const json = await listRuntimes('--json');
     expect(JSON.parse(json.stdout)).toEqual([]);
-    expect(json.stderr).not.toContain('facet runtime build my-runtime');
+    expect(json.stderr).not.toContain('facet runtime build [project-dir]');
   });
 
   it('lists build time for older runtimes without recorded Git metadata', async () => {
@@ -170,16 +170,37 @@ describe('named runtimes', () => {
     expect(listNamedRuntimes(cache).map(build => build.root)).toEqual([original.root]);
   });
 
-  it('prunes superseded builds that no process is reading, keeping the current and leased ones', async () => {
+  it('removes the builds a publication supersedes that no process is reading, keeping the leased one until it closes', async () => {
     const leased = await publish();
     const reader = await openNamedRuntime({ cache, selector: leased.root });
     const unread = await publish();
     const current = await publish();
+    const whileRead = [leased, unread, current].map(build => existsSync(build.root));
 
-    const removed = await pruneSupersededBuilds(cache, name);
     reader.close();
+    const removed = await pruneSupersededBuilds(cache, name);
 
-    expect({ removed, left: [leased, unread, current].map(build => existsSync(build.root)) }).toEqual({ removed: [unread.root], left: [true, false, true] });
+    expect({ whileRead, removed, left: [leased, unread, current].map(build => existsSync(build.root)) })
+      .toEqual({ whileRead: [true, false, true], removed: [leased.root], left: [false, false, true] });
+  });
+
+  it('stores a scoped project runtime under its package name and selects its newest build with @latest', async () => {
+    const scoped = '@example/report-kit';
+    await publishNamedRuntime({ cache, name: scoped, version: '1.0.0', prepare: async () => ({}) });
+    const newest = await publishNamedRuntime({ cache, name: scoped, version: '1.1.0', requires: { '@flanksource/facet': '^1.0.0' }, prepare: async () => ({}) });
+
+    const latest = await openNamedRuntime({ cache, selector: `${scoped}@latest` });
+    latest.close();
+
+    expect({
+      listed: listNamedRuntimes(cache).map(build => `${build.name}@${build.version}`),
+      directory: existsSync(join(cache, 'named-runtimes', '@example+report-kit')),
+      latest: latest.root, requires: latest.requires,
+    }).toEqual({
+      listed: [`${scoped}@1.1.0`, `${scoped}@1.0.0`], directory: true,
+      latest: newest.root, requires: { '@flanksource/facet': '^1.0.0' },
+    });
+    await expect(publishNamedRuntime({ cache, name: scoped, version: 'latest', prepare: async () => ({}) })).rejects.toThrow('cannot be published as a version');
   });
 
   it('records the runtime contract it was built for', async () => {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'puppeteer-core';
 import { createServer } from 'node:http';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { snapshotHTML } from '../bundler/live-snapshot.js';
 import { Logger } from '../utils/logger.js';
 import { officeLayout } from './layout.js';

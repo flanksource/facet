@@ -79,32 +79,6 @@ function snapshotLinkTarget(target: string, to: string, tree: { source: string; 
   return relative(dirname(to), join(tree.dest, inside));
 }
 
-export function inheritModules(baseRoot: string, root: string): void {
-  const source = join(baseRoot, 'node_modules');
-  const base = join(root, '.facet-base', 'node_modules');
-  const modules = join(root, 'node_modules');
-  snapshotTree(source, base);
-  const browser = join(dirname(base), 'browser-packages');
-  if (existsSync(join(baseRoot, 'browser-packages')) && !existsSync(browser)) {
-    const packages = existsSync(join(root, 'browser-packages')) ? root : baseRoot;
-    symlinkSync(relative(dirname(browser), join(packages, 'browser-packages')), browser, 'dir');
-  }
-  if (existsSync(join(baseRoot, 'page-runtime')) && !existsSync(join(dirname(base), 'page-runtime'))) {
-    symlinkSync(relative(dirname(base), join(baseRoot, 'page-runtime')), join(dirname(base), 'page-runtime'), 'dir');
-  }
-  mkdirSync(modules, { recursive: true });
-  const link = (name: string) => {
-    const target = join(modules, name);
-    if (existsSync(target)) return;
-    mkdirSync(dirname(target), { recursive: true });
-    symlinkSync(relative(dirname(target), join(base, name)), target, 'dir');
-  };
-  for (const name of readdirSync(source).filter(name => !name.startsWith('.'))) {
-    if (name.startsWith('@')) for (const scoped of readdirSync(join(source, name))) link(`${name}/${scoped}`);
-    else link(name);
-  }
-}
-
 export function checkProjectPeers(root: string, names: string[], inherited: Record<string, string>): void {
   for (const name of names) {
     const pkg = JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')) as { peerDependencies?: Record<string, string> };

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Browser } from 'puppeteer-core';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { generateOfficeBuffer } from './index.js';
 
 const html = `<html><body><figure id="architecture" style="margin:0;width:320px;height:120px">

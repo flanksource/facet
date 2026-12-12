@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { readBuildGit } from './build-git.js';
 import { checkoutLibrary, checkoutRuntimeStore, runtimeLibraryPackages, setDefaultRuntime } from './default.js';
 import { layersFile, readRuntimeLayers, type RuntimeLayers } from './layers.js';
-import { publishNamedRuntime, pruneSupersededBuilds, type NamedRuntime } from './named.js';
+import { publishNamedRuntime, type NamedRuntime } from './named.js';
 import { readPackageFragment } from './named-browser.js';
 import { validateRuntimeFiles } from './published-graph.js';
 
@@ -125,7 +125,6 @@ export async function publishLibraryRuntime(options: { checkout: string; cache?:
       return readRuntimeLayers(root)!.browserPackages;
     },
   });
-  await pruneSupersededBuilds(store, library);
   if (options.setDefault) await setDefaultRuntime({ source: checkout, link: options.setDefault === 'link', cache: options.cache });
   return runtime;
 }

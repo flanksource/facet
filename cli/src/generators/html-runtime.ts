@@ -2,10 +2,10 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { satisfies, valid } from 'semver';
 import { snapshotPackageManifest } from '../builders/consumer-dependencies.js';
-import { resolveRuntimeChain, type ChainLink } from '../runtime/chain.js';
+import { resolveRuntimeChain, runtimeSelection, type ChainLink } from '../runtime/chain.js';
 import { installedRuntimePayload } from '../runtime/installed.js';
-import { clicky, facet, readRuntimeLayers } from '../runtime/layers.js';
-import { selectedRuntime, type NamedRuntime } from '../runtime/named.js';
+import { clicky, facet } from '../runtime/layers.js';
+import type { NamedRuntime } from '../runtime/named.js';
 
 function managedVersions(versions?: Record<string, string>): Record<string, string> {
   const facetVersion = versions?.[facet];
@@ -23,22 +23,21 @@ function releasedRuntime(runtime: Pick<NamedRuntime, 'root' | 'npm' | 'git' | 'l
 }
 
 function releasedLink(link: ChainLink): boolean {
-  if (link.runtime) return releasedRuntime(link.runtime, link.version);
+  // A runtime is tagged with its own version: Facet's for one that provides both libraries.
+  if (link.runtime) return releasedRuntime(link.runtime, link.runtime.version);
   const payload = installedRuntimePayload();
   return !!payload.npm && payload.git?.tag === `v${payload.facetVersion}` && !payload.git.dirty;
 }
 
+/**
+ * The published Facet and Clicky UI versions a live HTML export can load from npm, or undefined when the
+ * render needs packages npm cannot serve: an unreleased library build or a project runtime.
+ */
 export async function resolveHTMLRuntime(options: { consumerRoot?: string; skipModules?: boolean }): Promise<Record<string, string> | undefined> {
-  const selected = selectedRuntime();
-  if (selected) {
-    const pins = managedVersions(readRuntimeLayers(selected.root)?.versions);
-    return releasedRuntime(selected, pins[facet]!) ? pins : undefined;
-  }
-
-  const { links } = await resolveRuntimeChain();
-  if (!links.every(releasedLink)) return undefined;
+  const { links, projects } = await resolveRuntimeChain();
+  if (projects.length || !links.every(releasedLink)) return undefined;
   const pins = managedVersions(Object.fromEntries(links.map(link => [link.library === 'facet' ? facet : clicky, link.version])));
-  if (options.skipModules) return pins;
+  if (options.skipModules || runtimeSelection()) return pins;
 
   const source = await snapshotPackageManifest(options.consumerRoot ?? process.cwd());
   if (!source) return pins;

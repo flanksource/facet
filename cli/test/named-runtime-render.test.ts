@@ -68,7 +68,8 @@ test('pinned rendering consumes the prepared artifacts without a package manager
     expect(readFileSync(join(root, 'named-live.html'), 'utf8')).toContain('src="./named-live.js"');
     expect(readFileSync(join(root, 'named-live.js'), 'utf8')).toContain('Runtime exports example');
     expect(readFileSync(join(root, 'named-live.js'), 'utf8')).toContain('linked source marker');
-    expect(['environments', 'compiled', 'runtimes'].filter(dir => existsSync(join(cache, dir)))).toEqual([]);
+    // A pinned render installs nothing; its tools still come from the CLI's own extracted runtime.
+    expect(existsSync(join(cache, 'environments'))).toBe(false);
     writeFileSync(join(project, 'package.json'), '{"dependencies":{"@flanksource/icons":"0.0.0"}}');
     const installedCli = (args: string[]) => run(process.execPath, [join(install, 'facet.cjs'), ...args], { cwd: project, env });
     for (const name of ['facet', 'clicky-ui'] as const) {

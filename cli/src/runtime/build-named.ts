@@ -4,32 +4,27 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { readWorkspaceOverrides, snapshotPackageManifest } from '../builders/consumer-dependencies.js';
+import { snapshotPackageManifest } from '../builders/consumer-dependencies.js';
 import { assetPath } from '../utils/assets.js';
 import type { RuntimeBuildProgress } from './build-progress.js';
 import { installModules } from './install.js';
 import { createDefaultModulePackageJson, defaultModuleNpmrc, type EmbeddedFacetPackage } from './manifest.js';
-import { publishNamedRuntime, type NamedRuntime } from './named.js';
+import { publishNamedRuntime, type NamedRuntime, type RuntimeRequirements } from './named.js';
 import { toolPath } from './tools.js';
 import { sharedRuntimeCacheRoot } from './workspace.js';
-import { buildRuntimeBase, extendRuntimeBase, installRuntimePeers } from './build-layers.js';
-import { readRuntimeLayers, unpackLayerManifest, type RuntimeCompiler } from './layers.js';
-import { installedRuntime, installedRuntimePayload } from './installed.js';
+import { buildProjectLayer, buildRuntimeBase, installRuntimePeers } from './build-layers.js';
+import { clicky, facet, readRuntimeLayers, unpackLayerManifest, type RuntimeCompiler, type RuntimeLayers } from './layers.js';
+import { installedRuntimePayload } from './installed.js';
 import { readBuildGit } from './build-git.js';
 import { upstreamRegistry } from './browser-packages.js';
+import { checkRequirements, extendRuntimeChain, loadRuntimeChain, resolveRuntimeChain } from './chain.js';
+import { readPublishedGraph } from './published-graph.js';
 
-const facet = '@flanksource/facet';
-const clicky = '@flanksource/clicky-ui';
 const compiler = '@flanksource/page-runtime-build';
 const run = promisify(execFile);
 
 interface ProjectPackage extends EmbeddedFacetPackage {
   name?: string;
-  type?: string;
-  main?: string;
-  module?: string;
-  exports?: Record<string, unknown> | string;
-  optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
   pnpm?: { overrides?: Record<string, unknown> };
   overrides?: Record<string, unknown>;
@@ -70,70 +65,115 @@ async function snapshotLocalSpecs(options: { root: string; manifest: Record<stri
   }
 }
 
-/**
- * `managed` replaces the shipped Facet and Clicky UI versions (for example
- * `{"@flanksource/clicky-ui": "0.3.83"}`); the runtime is then built from
- * scratch rather than layered on the installed one, whose layers pin the shipped versions.
- */
-export async function buildNamedRuntime(options: { name: string; project: string; version?: string; managed?: Record<string, string>; progress: RuntimeBuildProgress }): Promise<NamedRuntime> {
-  const { name, progress } = options;
-  const start = performance.now();
-  const project = resolve(options.project);
-  const source = options.managed ? readFileSync(join(project, 'package.json'), 'utf8') : await snapshotPackageManifest(project);
-  if (!source) throw new Error(`Missing ${join(project, 'package.json')}`);
-  const pkg = JSON.parse(source) as ProjectPackage;
-  const version = options.version ?? pkg.version;
-  if (!version) throw new Error(`Missing project version in ${project}; pass --version`);
-  const selector = `${name}@${version}`;
-  progress.stage('prepare', `Preparing Facet runtime ${selector}`);
-  progress.detail(`Project ${project}`);
-  const git = options.managed ? undefined : await readBuildGit(project);
+function embeddedFacet() {
   const base = JSON.parse(readFileSync(assetPath('package.json'), 'utf8')) as ProjectPackage;
-  const manifest = createDefaultModulePackageJson({ facetVersion: base.version!, facetPackage: base });
-  // The tested Clicky UI release; the peer range only bounds which releases `managed` may choose.
+  return { base, manifest: createDefaultModulePackageJson({ facetVersion: base.version!, facetPackage: base }) };
+}
+
+/** Writes the install's `.npmrc` for the duration of `run`: the project's own settings, then Facet's install defaults. */
+async function withNpmrc<T>(options: { root: string; project?: string; extra?: string; run: (npmrc: string) => Promise<T> }): Promise<T> {
+  const projectRc = options.project && join(options.project, '.npmrc');
+  const npmrc = (projectRc && existsSync(projectRc) ? readFileSync(projectRc, 'utf8') + '\n' : '') + defaultModuleNpmrc() + (options.extra ?? '');
+  const config = join(options.root, '.npmrc');
+  writeFileSync(config, npmrc, { mode: 0o600 });
+  try { return await options.run(npmrc); }
+  finally { rmSync(config); }
+}
+
+/**
+ * Builds `facet@<version>` or `clicky-ui@<version>` from npm releases: `managed` names the exact Facet and
+ * Clicky UI versions, so both libraries and their browser graph are installed rather than inherited.
+ */
+export async function buildManagedRuntime(options: { name: string; version: string; managed: Record<string, string>; progress: RuntimeBuildProgress }): Promise<NamedRuntime> {
+  const { name, version, managed, progress } = options;
+  const start = performance.now();
+  progress.stage('prepare', `Preparing Facet runtime ${name}@${version}`);
+  const { base, manifest } = embeddedFacet();
   const clickyVersion = base.devDependencies?.[clicky];
   const oxcVersion = base.devDependencies?.['@oxc-node/core'];
   if (!clickyVersion || !oxcVersion) throw new Error('Embedded Facet package must declare Clicky UI and Oxc versions');
-  const managedProject = pkg.name === facet || pkg.name === clicky;
-  const installed = !managedProject && !options.managed ? await installedRuntime() : undefined;
-  const layers = installed && readRuntimeLayers(installed.root);
-  if (installed && !layers) throw new Error('The installed Facet runtime is missing its dependency layers; reinstall Facet to build project runtimes');
-  const dependencies: Record<string, string> = layers ? { ...pkg.dependencies } : { ...manifest.dependencies as Record<string, string>, [clicky]: clickyVersion, ...options.managed, ...pkg.dependencies };
-  if (managedProject) dependencies[pkg.name!] = `link:${project}`;
   progress.detail('Loading the Facet compiler');
   const compilerPath = await toolPath('@flanksource/page-runtime-build/dependencies');
-  if (!layers) {
-    dependencies[compiler] = `file:${dirname(compilerPath)}`;
-    dependencies['@oxc-node/core'] = oxcVersion;
-  }
-  const pnpm = { ...manifest.pnpm as object, ...pkg.pnpm, overrides: { ...(!options.managed && readWorkspaceOverrides(project)), ...pkg.pnpm?.overrides } };
-  const runtime = await publishNamedRuntime({ cache: sharedRuntimeCacheRoot(), name, version, git, npm: options.managed && true, prepare: async root => {
-    const requested = { ...manifest, dependencies, pnpm, overrides: pkg.overrides, resolutions: pkg.resolutions };
-    const install = layers ? unpackLayerManifest(requested, { ...installedRuntimePayload().versions, ...layers.versions }, progress.detail) : requested;
-    const extras = Object.keys(install.dependencies as Record<string, string>);
-    if (extras.length) await snapshotLocalSpecs({ root, manifest: install, progress });
-    else for (const field of ['pnpm', 'overrides', 'resolutions'] as const) delete install[field];
+  const dependencies = { ...manifest.dependencies as Record<string, string>, [clicky]: clickyVersion, ...managed, [compiler]: `file:${dirname(compilerPath)}`, '@oxc-node/core': oxcVersion };
+  const runtime = await publishNamedRuntime({ cache: sharedRuntimeCacheRoot(), name, version, npm: true, prepare: async root => {
+    const install = { ...manifest, dependencies };
     writeFileSync(join(root, 'package.json'), JSON.stringify(install));
-    const npmrc = join(project, '.npmrc');
-    const config = join(root, '.npmrc');
-    const npmConfig = (existsSync(npmrc) ? readFileSync(npmrc, 'utf8') + '\n' : '') + defaultModuleNpmrc()
-      + (options.managed ? `@flanksource:registry=${upstreamRegistry}\n` : '');
-    writeFileSync(config, npmConfig, { mode: 0o600 });
-    try {
-      const apiPath = layers ? compilerPath : undefined;
-      progress.stage('install', layers ? `Preparing ${extras.length} new project dependencies` : 'Installing Facet and Clicky UI dependencies');
-      if (extras.length) await installModules(root, { progress: progress.output, ...(layers ? { nodeLinker: 'isolated' } : {}) });
-      if (!layers) await installRuntimePeers(root, install, progress);
-      const api = await import(pathToFileURL(apiPath ?? createRequire(join(root, 'package.json')).resolve(`${compiler}/dependencies`)).href) as RuntimeCompiler;
+    return withNpmrc({ root, extra: `@flanksource:registry=${upstreamRegistry}\n`, run: async npmrc => {
+      progress.stage('install', 'Installing Facet and Clicky UI dependencies');
+      await installModules(root, { progress: progress.output });
+      await installRuntimePeers(root, install, progress);
+      const api = await import(pathToFileURL(createRequire(join(root, 'package.json')).resolve(`${compiler}/dependencies`)).href) as RuntimeCompiler;
       if (typeof api.discoverRuntimeExports !== 'function') throw new Error('The installed Facet compiler lacks layered runtime support; reinstall Facet');
-      const built = layers && installed
-        ? await extendRuntimeBase({ root, api, progress, npmrc: npmConfig, base: layers, baseRoot: installed.root, extras })
-        : await buildRuntimeBase({ root, api, progress, npmrc: npmConfig, ...(managedProject ? {} : { extras: Object.keys(pkg.dependencies ?? {}) }) });
+      const built = await buildRuntimeBase({ root, api, progress, npmrc });
       rmSync(join(root, '.runtime-pins'), { recursive: true, force: true });
-      progress.stage('publish', `Publishing ${selector}`);
+      progress.stage('publish', `Publishing ${name}@${version}`);
       return built.browserPackages;
-    }
-    finally { rmSync(config); }
+    } });
+  } });
+  progress.done(`Built ${name}@${version} in ${((performance.now() - start) / 1000).toFixed(1)}s`);
+  return runtime;
+}
+
+/** The Facet and Clicky UI ranges a project declares, as peers or dependencies. */
+export function projectRequirements(pkg: ProjectPackage): RuntimeRequirements | undefined {
+  const entries = [facet, clicky].flatMap(name => {
+    const range = pkg.peerDependencies?.[name] ?? pkg.dependencies?.[name];
+    return range ? [[name, range] as const] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/**
+ * Builds a project runtime from a package.json: named and versioned by that package.json, holding only the
+ * dependencies the render chain (Facet, Clicky UI and the shipped runtime) does not provide. Renders compose
+ * it with whichever Facet and Clicky UI runtimes they resolve, so it is never rebuilt for a new library build.
+ */
+export async function buildProjectRuntime(options: { project: string; version?: string; progress: RuntimeBuildProgress; cache?: string }): Promise<NamedRuntime> {
+  const { progress, cache = sharedRuntimeCacheRoot() } = options;
+  const start = performance.now();
+  const project = resolve(options.project);
+  const source = await snapshotPackageManifest(project);
+  if (!source) throw new Error(`Missing ${join(project, 'package.json')}`);
+  const pkg = JSON.parse(source) as ProjectPackage;
+  if (!pkg.name) throw new Error(`Missing name in ${join(project, 'package.json')}; a project runtime is named after its package`);
+  if (pkg.name === facet || pkg.name === clicky) throw new Error(`${project} is the ${pkg.name} checkout; publish its runtime with facet runtime publish ${project}`);
+  const version = options.version ?? pkg.version;
+  if (!version) throw new Error(`Missing version in ${join(project, 'package.json')}; pass --version`);
+  const selector = `${pkg.name}@${version}`;
+  progress.stage('prepare', `Preparing Facet runtime ${selector}`);
+  progress.detail(`Project ${project}`);
+  const chain = await resolveRuntimeChain({ cache });
+  progress.detail(`Building against ${chain.label}`);
+  checkRequirements({ name: pkg.name, version, requires: projectRequirements(pkg) }, chain.links);
+  const base = loadRuntimeChain(chain, cache);
+  const chainPackages: RuntimeLayers['browserPackages'] = {};
+  for (const { directory, layers = readRuntimeLayers(directory) } of chain.roots) {
+    for (const [id, entry] of Object.entries(layers?.browserPackages ?? {})) chainPackages[id] ??= entry;
+  }
+  const inherited = { ...installedRuntimePayload().versions, ...base.graph.versions };
+  const { manifest } = embeddedFacet();
+  const requires = projectRequirements(pkg);
+  const git = await readBuildGit(project);
+  progress.detail('Loading the Facet compiler');
+  const api = await import(pathToFileURL(await toolPath('@flanksource/page-runtime-build/dependencies')).href) as RuntimeCompiler;
+  if (typeof api.discoverRuntimeExports !== 'function') throw new Error('The installed Facet compiler lacks layered runtime support; reinstall Facet');
+  const runtime = await publishNamedRuntime({ cache, name: pkg.name, version, git, requires, prepare: async root => {
+    const requested = { name: pkg.name, version, private: true, type: 'module', packageManager: manifest.packageManager, dependencies: { ...pkg.dependencies }, pnpm: pkg.pnpm, overrides: pkg.overrides, resolutions: pkg.resolutions };
+    const install = unpackLayerManifest(requested, inherited, progress.detail);
+    const extras = Object.keys(install.dependencies as Record<string, string>);
+    if (!extras.length) throw new Error(`${selector} declares no dependencies beyond what ${chain.label} provides; there is nothing to build`);
+    await snapshotLocalSpecs({ root, manifest: install, progress });
+    writeFileSync(join(root, 'package.json'), JSON.stringify(install));
+    return withNpmrc({ root, project, run: async npmrc => {
+      progress.stage('install', `Installing ${extras.length} project dependencies`);
+      await installModules(root, { progress: progress.output, autoInstallPeers: false });
+      rmSync(join(root, 'package-snapshots'), { recursive: true, force: true });
+      const layers = await buildProjectLayer({ root, api, progress, npmrc, extras, chainModules: base.nodeModules, inherited: { versions: inherited, browserPackages: chainPackages } });
+      rmSync(join(root, '.runtime-pins'), { recursive: true, force: true });
+      readPublishedGraph(extendRuntimeChain(chain, [{ directory: root, layers, libraries: [] }]).roots);
+      progress.stage('publish', `Publishing ${selector}`);
+      return layers.browserPackages;
+    } });
   } });
   progress.done(`Built ${selector} in ${((performance.now() - start) / 1000).toFixed(1)}s`);
   return runtime;

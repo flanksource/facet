@@ -1,7 +1,7 @@
 import type { Logger } from '../utils/logger.js';
 export interface RuntimeEnvironment { root: string; nodeModules: string; identity: string }
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { dependencyManifest } from './dependencies.js';
 
@@ -12,8 +12,10 @@ export interface EnvironmentOptions {
   logger: Logger;
   install: (root: string) => Promise<string>;
   invalidate?: boolean;
-  baseIdentity?: string;
 }
+
+/** Environments of an earlier schema are never selected again; `facet runtime prune` removes them. */
+export const environmentSchema = 4;
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -46,9 +48,13 @@ async function lock(path: string): Promise<() => void> {
   }
 }
 
+/**
+ * Installs a template's extra dependencies once per manifest. The install holds only those packages, not
+ * the render chain, so a new Facet or Clicky UI build reuses it; renders compose it on top of their chain.
+ */
 export async function ensureEnvironment(options: EnvironmentOptions): Promise<RuntimeEnvironment> {
   const manifest = dependencyManifest(options.manifest);
-  const identity = createHash('sha256').update(canonical({ schema: 3, manifest, ...(options.baseIdentity ? { base: options.baseIdentity } : {}), registry: registrySettings(options.npmrc), platform: process.platform, arch: process.arch, abi: process.versions.modules })).digest('hex');
+  const identity = createHash('sha256').update(canonical({ schema: environmentSchema, manifest, registry: registrySettings(options.npmrc), platform: process.platform, arch: process.arch, abi: process.versions.modules })).digest('hex');
   const parent = join(options.cacheRoot, 'environments');
   const base = join(parent, identity);
   const dependencies = manifest.dependencies as Record<string, string>;
@@ -64,6 +70,8 @@ export async function ensureEnvironment(options: EnvironmentOptions): Promise<Ru
       const ready = JSON.parse(readFileSync(join(root, '.ready.json'), 'utf8'));
       if (ready.identity !== identity) throw new Error(`Runtime identity mismatch at ${root}`);
       verify(root, dependencies);
+      const now = new Date();
+      utimesSync(join(root, '.ready.json'), now, now);
       options.logger.debug(`Runtime environment cache hit: ${identity}`);
     } else {
       await installEnvironment({ ...options, manifest, identity, root, dependencies });
@@ -88,7 +96,7 @@ async function installEnvironment(options: EnvironmentOptions & { identity: stri
     verify(staging, options.dependencies);
     if (!existsSync(join(staging, 'pnpm-lock.yaml'))) throw new Error(`Runtime install did not produce a lockfile at ${staging}`);
     unlinkSync(join(staging, '.npmrc'));
-    writeFileSync(join(staging, '.ready.json'), JSON.stringify({ identity: options.identity, packageManager }));
+    writeFileSync(join(staging, '.ready.json'), JSON.stringify({ schema: environmentSchema, identity: options.identity, packageManager }));
     renameSync(staging, options.root);
   } finally { rmSync(staging, { recursive: true, force: true }); }
 }

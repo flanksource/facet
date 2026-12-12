@@ -7,13 +7,13 @@ const browser = vi.hoisted(() => {
     close: vi.fn(async () => { rejectPage(new Error('browser closed')); }),
   };
 });
-vi.mock('../utils/pdf-generator.js', () => ({ launchBrowser: async () => browser }));
+vi.mock('../browser/pool.js', () => ({ acquireBrowser: async () => browser }));
 
 import { Logger } from '../utils/logger.js';
 import { snapshotHTML } from './live-snapshot.js';
 
 describe('live snapshot cancellation', () => {
-  it('closes the owned browser and returns the cancellation reason', async () => {
+  it('releases the held browser and returns the cancellation reason', async () => {
     const controller = new AbortController();
     const result = snapshotHTML('http://localhost/', new Logger(false), { signal: controller.signal });
     await vi.waitFor(() => expect(browser.newPage).toHaveBeenCalled());

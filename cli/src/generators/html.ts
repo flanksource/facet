@@ -21,7 +21,7 @@ import { renderBrowserHTML } from '../utils/browser-html.js';
 import type { BrowserLayout } from '../utils/render-layout.js';
 import { pageSizeLayout } from '../utils/page-size-layout.js';
 import { bundledDocumentRuntime, documentRuntimeUrl, liveHTMLArtifact, parseDocumentRuntimeOrigin } from './html-artifact.js';
-import { selectedRuntime } from '../runtime/named.js';
+import { runtimeSelection } from '../runtime/chain.js';
 import { readHTMLSource } from './html-source.js';
 import { resolveHTMLRuntime } from './html-runtime.js';
 import { renderCachedLiveHTML } from './html-cache.js';
@@ -196,9 +196,9 @@ export async function buildLiveHTML(options: {
     const bundle = await buildDocumentBundle(options);
     return liveHTMLArtifact({ ...options, program: bundle.program, css: `${bundle.css}\n${css}`, runtimeScript: bundledDocumentRuntime() });
   }
-  const local = !options.managed && !!selectedRuntime();
+  const local = !options.managed && !!runtimeSelection();
   const origin = options.htmlRuntimeOrigin ?? (local ? `http://localhost:${process.env.FACET_PORT ?? '3010'}` : undefined);
-  const source = await readHTMLSource({ ...options, skipModules: options.skipModules || !!selectedRuntime(), dynamicStyles: options.postProcessCss });
+  const source = await readHTMLSource({ ...options, skipModules: options.skipModules || !!runtimeSelection(), dynamicStyles: options.postProcessCss });
   const managed = options.managed ?? cliManagedHTMLVersions();
   const profileUrl = origin ? new URL('/runtime-assets/browser/profile.json', parseDocumentRuntimeOrigin(origin)).href : undefined;
   return liveHTMLArtifact({ ...options, css, source: { ...source, managed, profileUrl }, runtimeUrl: documentRuntimeUrl(origin, managed['@flanksource/facet']) });

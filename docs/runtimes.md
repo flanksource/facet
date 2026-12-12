@@ -31,7 +31,45 @@ FACET_CACHE_DIR="$PWD/.tmp/facet-cache" facet html Report.tsx --output report.ht
 facet html Report.tsx --clear-cache --output report.html
 ```
 
-`runtimes/` holds shipped archives after extraction; `defaults/` holds one cache default per library; `graphs/` holds the composed graph of each runtime chain; `environments/` holds custom dependency installations; `compiled/` holds reusable Node and browser dependency modules; `compilations/` holds generated Vite scaffolds and compiled templates. `servers/` holds source snapshots and server artifacts. Dependency credentials exist only during preparation and are removed before publication. Failed preparation never publishes a ready environment. Dependency environments are retained, so an active renderer never loses its modules to automatic eviction.
+`runtimes/` holds shipped archives after extraction; `defaults/` holds one cache default per library; `graphs/` holds the composed graph of each runtime chain; `environments/` holds custom dependency installations; `compiled/` holds reusable Node and browser dependency modules; `compilations/` holds generated Vite scaffolds and compiled templates. `servers/` holds source snapshots and server artifacts. Dependency credentials exist only during preparation and are removed before publication. Failed preparation never publishes a ready environment.
+
+A dependency environment holds only the template's dependencies that no runtime in the chain provides, without their peers, and is keyed on those dependencies alone. A new Facet or Clicky UI build therefore reuses it, and renders compose it above the chain like a project runtime. Renders never evict anything automatically, so an active renderer never loses its modules. Remove what no render will use again with `facet runtime prune`:
+
+```sh
+facet runtime prune --dry-run        # list entries and apparent sizes
+facet runtime prune --unused-days 14
+```
+
+It removes superseded named builds that no process holds, extracted runtimes of other CLI builds (each CLI re-extracts its own on demand), graphs whose runtimes are gone, environments of an earlier layout or unused for `--unused-days` (default 30), and directories of removed features. Sizes are apparent sizes: on APFS and other copy-on-write filesystems, pnpm clones and hard links share blocks, so `du` and `prune` overstate what is freed.
+
+## Chrome
+
+Rendering needs an installed Chrome or Chromium, run in Chrome's own [headless mode](https://developer.chrome.com/docs/automation-and-testing/headless). Facet uses, in order:
+
+1. `PUPPETEER_EXECUTABLE_PATH`, then `CHROME_PATH`. A variable naming a missing file is an error.
+2. The newest [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) installed with `facet install chrome`.
+3. The system install: `/Applications/Google Chrome.app` on macOS, `/usr/bin/chromium` and similar on Linux.
+
+The Docker image installs Chromium and sets `PUPPETEER_EXECUTABLE_PATH`. Facet only downloads a browser when you run `facet install chrome`:
+
+```sh
+facet install chrome@latest          # the Stable channel
+facet install chrome@beta            # or dev, canary
+facet install chrome@159.0.8154.59   # an exact version
+```
+
+Versions resolve from the Chrome for Testing version lists (`last-known-good-versions-with-downloads.json` for channels, `known-good-versions-with-downloads.json` for exact versions) and unpack into `<cache>/chrome/<version>/`. The install checks that the binary reports the requested version. The version lists publish no checksums, so the download is trusted over HTTPS from Google's storage. Prefer Chrome for Testing on macOS: unlike Google Chrome it makes no code-sign clones.
+
+One-shot renders (`pdf`, `png`, `docx`, `pptx`, `html --inline` and `lint --diagrams`) share a pool of headless Chrome instances across CLI invocations instead of starting Chrome per command. Each render gets its own browser context and releases it when done, leaving Chrome running for the next command. An instance takes no new renders after an hour and closes once its last render finishes; the next render starts a fresh one. Every shutdown is a clean CDP close. On macOS this matters: Google Chrome clones its signed app bundle into `$TMPDIR/../X/com.google.Chrome.code_sign_clone` on each launch and leaves the clone behind when it is killed, so launching and killing Chrome per render filled that directory. Clones that are already there can be deleted after quitting Chrome.
+
+Instance state, profiles and leases live in `<cache>/browsers/`, one pool per Chrome build and sandbox mode, so a Chrome update starts a new pool. `facet serve` keeps its own in-process browser pool.
+
+```sh
+facet browsers list           # pid, age, renders in progress, DevTools endpoint
+facet browsers stop           # close idle instances
+facet browsers stop --all     # close every instance once its renders finish
+FACET_BROWSER_POOL=off facet pdf Report.tsx   # a private Chrome for this command only
+```
 
 ## Cache defaults
 
@@ -84,16 +122,22 @@ gavel edit Report.tsx --facet-runtime clicky-ui
 
 `facet runtime install` defaults to `facet`. The command uses the CLI's bundled or optional platform package and prints the registered runtime folder. It does not invoke a package manager or download a different library version. Use `name@version` from the list to pin a specific installed version.
 
-Build a named runtime from a project’s `package.json`. The project inherits the shipped Facet runtime, which in turn inherits Clicky UI. Facet keeps the inherited version of any package the project also declares and builds indexes only for new exports. If the source is a Facet or Clicky UI checkout, build that library’s artifacts first. The runtime version defaults to the project version. The build prints a folder you can also select directly or copy to another machine with the same platform and Node ABI.
+### Project runtimes
+
+Build a project runtime from a project’s `package.json`. It is named and versioned by that `package.json`, so `@acme/report-kit` at `1.2.0` registers `@acme/report-kit@1.2.0` (stored as `named-runtimes/@acme+report-kit/`). `--version` overrides the version.
+
+A project runtime holds only the dependencies that the Facet, Clicky UI and shipped runtimes do not already provide: their own packages, the browser files of the exports they add, and their non-peer dependencies. Peers such as React, Facet and Clicky UI are not installed; they resolve from the chain. At render time the project runtime is composed above whichever Facet and Clicky UI runtimes the chain resolves, so a new library build, a cache default or `--runtime facet@<version>` uses it without a rebuild. The project's Facet and Clicky UI ranges, from `peerDependencies` or `dependencies`, are recorded as `requires` in `facet-runtime.json`, and a render whose chain is outside them fails with the versions it found. A Facet or Clicky UI checkout is not a project; publish it with `facet runtime publish`.
 
 ```sh
-facet runtime build facet ./report-project --version 1.2.0
+facet runtime build ./report-project
 facet runtime list
-facet html Report.tsx --runtime facet@1.2.0 -o report.html
-facet png Report.tsx --runtime facet --live -o report.png
-gavel edit Report.tsx --facet-runtime facet@1.2.0
-facet runtime delete facet@1.2.0
+facet html Report.tsx --runtime @acme/report-kit -o report.html
+facet png Report.tsx --runtime @acme/report-kit@latest --runtime facet@0.1.81 -o report.png
+gavel edit Report.tsx --facet-runtime @acme/report-kit@1.2.0
+facet runtime delete @acme/report-kit@1.2.0
 ```
+
+A template does not have to name the runtime. When its `package.json` depends on a package that has a registered project runtime whose version satisfies the requested range, the render adds the newest such runtime to the chain instead of installing the package. Only dependencies that no runtime provides are installed into a dependency environment.
 
 ### Register a local runtime
 
@@ -133,9 +177,9 @@ The runtime is named `<package>-link` (`facet-link`) at the checkout's package v
 
 `facet runtime list` shows each `name@version` selector, the time it was built or installed in UTC, and the source project’s Git commit and clean or dirty state when available. Linked runtimes add one `link` line per checkout. Use `--selectors` for one copyable selector per line or `--json` for structured metadata including the runtime path, full commit and `links` when available. An empty list shows install and build hints on stderr, or emits `[]` with `--json`. Runtime builds show completed stages, pnpm package counts, and browser file verification on stderr, with color on supported terminals. The published runtime folder goes to stdout.
 
-A bare name selects the most recently registered build for that name. To select a built directory use an absolute path or a relative path such as `./report-runtime`. `--runtime` is available on the local HTML, PNG, PDF, DOCX, and PPTX commands. The templates and their data are still processed on every render. Adding a runtime dependency requires an explicit rebuild, and `--clear-cache` refreshes the template compilation for the selected build.
+A bare name or `name@latest` selects the most recently registered build for that name. To select a built directory use an absolute path or a relative path such as `./report-runtime`. `--runtime` is available on the local HTML, PNG, PDF, DOCX, and PPTX commands and can be repeated. A selected runtime that provides Facet or Clicky UI pins each library it provides; any other runtime is added as a project runtime. With `--runtime`, a render uses only the runtimes' packages: the template's `package.json` dependencies are not installed. The templates and their data are still processed on every render. Adding a runtime dependency requires an explicit rebuild, and `--clear-cache` refreshes the template compilation for the selected build.
 
-Building or installing replaces the same `name@version` for future invocations while active renders and editor sessions retain their build. Delete accepts a cached name or `name@version` and reports if that version is still in use.
+Building or installing replaces the same `name@version` for future invocations while active renders and editor sessions retain their build. Each publication removes the builds of that name it supersedes once no render or editor session holds them. Delete accepts a cached name or `name@version` and reports if that version is still in use.
 
 Source, data and package description/script edits do not reinstall dependencies. Dependency or override changes select a different environment. Local library source and built-module edits invalidate compilation independently. `--clear-cache` publishes a new custom environment generation while preserving old generations for active readers. Clearing a default render only invalidates compilation.
 

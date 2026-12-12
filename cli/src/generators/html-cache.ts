@@ -5,7 +5,7 @@ import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
 import { computeCacheKey, RenderCache } from '../server/render-cache.js';
 import type { PNGOptions } from '../types.js';
 import type { Logger } from '../utils/logger.js';
-import { resolveChromePath } from '../utils/pdf-generator.js';
+import { resolveChromePath } from '../browser/chrome.js';
 import type { BrowserLayout } from '../utils/render-layout.js';
 import { BUILD_DATE, GIT_COMMIT, VERSION } from '../version-generated.js';
 

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
-import { launchBrowser } from './pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { renderElementPdf } from './pdf-overlay.js';
 
 describe('paired PDF and PNG overlay capture', () => {

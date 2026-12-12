@@ -1,16 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { setTimeout } from 'node:timers/promises';
+import { hasLiveLeases, takeLease, withFileLock } from '../utils/file-lease.js';
 import { isRuntimeBuildGit, type RuntimeBuildGit } from './build-git.js';
 import { RUNTIME_CONTRACT } from './contract.js';
 import { runtimePlatformName } from './platform.js';
 import { sharedRuntimeCacheRoot } from './workspace.js';
 
-const namePattern = /^[a-z0-9][a-z0-9._-]*$/;
+const namePattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+/** A runtime's directory in the store: its name with a scope's `/` written as `+`. */
+const directoryPattern = /^(?:@[a-z0-9][a-z0-9._-]*\+)?[a-z0-9][a-z0-9._-]*$/;
 const versionPattern = /^[a-zA-Z0-9][a-zA-Z0-9.+_-]*$/;
 const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-const libraryPattern = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const libraryPattern = namePattern;
+/** `name@latest` selects the newest build, as a bare name does. */
+export const latestVersion = 'latest';
+
+const nameDirectory = (name: string) => name.replace('/', '+');
+const directoryName = (directory: string) => directory.replace('+', '/');
 const linkKeys = ['id', 'library', 'checkout', 'build'];
 const manifestFile = 'facet-runtime.json';
 
@@ -31,6 +38,9 @@ export interface RuntimeBuild {
   npm?: true | undefined;
 }
 
+/** Facet and Clicky UI ranges a project runtime was built against; the render chain must satisfy them. */
+export type RuntimeRequirements = Record<string, string>;
+
 interface RuntimeManifest extends RuntimeBuild {
   schema: 1;
   name: string;
@@ -38,6 +48,7 @@ interface RuntimeManifest extends RuntimeBuild {
   abi: string;
   /** Absent in runtimes built before contracts existed; those are incompatible with every CLI. */
   contract?: number;
+  requires?: RuntimeRequirements;
   browserPackages: Record<string, { name: string; version: string; path: string; direct?: boolean }>;
 }
 
@@ -47,49 +58,28 @@ export function runtimeArtifactBuiltAt(runtime: RuntimeBuild): string | null {
   return runtime.artifactBuiltAt === undefined ? runtime.builtAt : runtime.artifactBuiltAt;
 }
 
-let selected: NamedRuntime | undefined;
-
-export function selectedRuntime(): NamedRuntime | undefined { return selected; }
-
-export async function selectRuntime(selector: string): Promise<void> {
-  const runtime = await openNamedRuntime({ selector });
-  selected = runtime;
-  process.once('exit', runtime.close);
-}
-
-function parseName(selector: string): { name: string; version?: string } {
-  const [name, version, extra] = selector.split('@');
-  if (!name || !namePattern.test(name) || (version !== undefined && !versionPattern.test(version)) || extra !== undefined) {
+export function parseRuntimeSelector(selector: string): { name: string; version?: string } {
+  const scoped = selector.startsWith('@');
+  const [name, version, extra] = (scoped ? selector.slice(1) : selector).split('@');
+  const full = scoped ? `@${name}` : name;
+  if (!name || !namePattern.test(full!) || (version !== undefined && !versionPattern.test(version)) || extra !== undefined) {
     throw new Error(`Invalid runtime name or name@version: ${selector}`);
   }
-  return { name, version };
+  return { name: full!, version: version === latestVersion ? undefined : version };
 }
 
 function pathSelector(selector: string): boolean {
-  return selector === '.' || selector === '..' || /[/\\]/.test(selector) || isAbsolute(selector);
+  return selector === '.' || selector === '..' || (/[/\\]/.test(selector) && !namePattern.test(selector.replace(/@[^@/]*$/, ''))) || isAbsolute(selector);
 }
 
 function nameRoot(store: string, name: string): string {
-  const root = join(store, name);
+  const root = join(store, nameDirectory(name));
   if (existsSync(root) && realpathSync(root) !== root) throw new Error(`Invalid runtime registry directory: ${root}`);
   return root;
 }
 
-async function withRuntimeLock<T>(root: string, run: () => T): Promise<T> {
-  const path = join(root, '.lock');
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    let fd: number;
-    try { fd = openSync(path, 'wx', 0o600); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (Date.now() >= deadline) throw new Error(`Timed out waiting for runtime lock ${path}`);
-      await setTimeout(25);
-      continue;
-    }
-    try { return run(); }
-    finally { closeSync(fd); rmSync(path); }
-  }
+function withRuntimeLock<T>(root: string, run: () => T): Promise<T> {
+  return withFileLock(join(root, '.lock'), run);
 }
 
 // checkouts: also require existing checkouts to be realpaths. Index reads skip it so a stale entry stays listable, deletable and replaceable; it applies where a runtime is published or opened.
@@ -155,6 +145,9 @@ export function readNamedRuntimeManifest(root: string): NamedRuntime {
   if (manifest.schema !== 1 || !namePattern.test(manifest.name) || !versionPattern.test(manifest.version) || !idPattern.test(manifest.id) || !manifest.browserPackages) {
     throw new Error(`Invalid Facet runtime manifest at ${path}`);
   }
+  if (manifest.requires !== undefined && (typeof manifest.requires !== 'object' || Object.values(manifest.requires).some(range => typeof range !== 'string'))) {
+    throw new Error(`Invalid runtime requirements in ${path}`);
+  }
   validateBuildMetadata(manifest, path, { checkouts: true });
   return { ...manifest, root };
 }
@@ -174,15 +167,16 @@ function canonicalStore(cache: string): string {
 export function listNamedRuntimes(cache = sharedRuntimeCacheRoot(), onInvalid?: (error: unknown) => void): Array<RuntimeBuild & { name: string; root: string }> {
   const store = canonicalStore(cache);
   if (!existsSync(store)) return [];
-  return readdirSync(store, { withFileTypes: true }).filter(entry => entry.isDirectory() && namePattern.test(entry.name))
-    .sort((a, b) => a.name.localeCompare(b.name)).flatMap(({ name }) => {
+  return readdirSync(store, { withFileTypes: true }).filter(entry => entry.isDirectory() && directoryPattern.test(entry.name))
+    .map(entry => directoryName(entry.name))
+    .sort((a, b) => a.localeCompare(b)).flatMap(name => {
       try {
         const root = nameRoot(store, name);
         return readIndex(root).map(build => ({ ...build, name, root: join(root, build.version, build.id) }));
       } catch (error) {
         if (!onInvalid) throw error;
         const message = error instanceof Error ? error.message : String(error);
-        onInvalid(new Error(`Could not read runtime ${name} at ${join(store, name)}: ${message}`, { cause: error }));
+        onInvalid(new Error(`Could not read runtime ${name} at ${join(store, nameDirectory(name))}: ${message}`, { cause: error }));
         return [];
       }
     });
@@ -196,10 +190,12 @@ export async function publishNamedRuntime(options: {
   git?: RuntimeBuildGit | undefined;
   links?: RuntimeLink[] | undefined;
   npm?: true | undefined;
+  requires?: RuntimeRequirements | undefined;
   prepare: (root: string) => Promise<RuntimeManifest['browserPackages']>;
 }): Promise<NamedRuntime> {
-  const { cache, name, version, artifactBuiltAt, git, links, npm, prepare } = options;
-  if (parseName(`${name}@${version}`).name !== name) throw new Error(`Invalid runtime name ${name}`);
+  const { cache, name, version, artifactBuiltAt, git, links, npm, requires, prepare } = options;
+  if (version === latestVersion) throw new Error(`${latestVersion} selects the newest build of a runtime and cannot be published as a version`);
+  if (parseRuntimeSelector(`${name}@${version}`).name !== name) throw new Error(`Invalid runtime name ${name}`);
   const metadata = {
     ...(artifactBuiltAt !== undefined && { artifactBuiltAt }), ...(git && { git }), ...(links && { links }), ...(npm && { npm }),
   };
@@ -210,9 +206,9 @@ export async function publishNamedRuntime(options: {
   const staging = mkdtempSync(join(root, '.build-'));
   try {
     const browserPackages = await prepare(staging);
-    return await withRuntimeLock(root, () => {
+    const published = await withRuntimeLock(root, () => {
       const build: RuntimeBuild = { id: randomUUID(), version, builtAt: new Date().toISOString(), ...metadata };
-      const manifest: RuntimeManifest = { schema: 1, ...build, name, platform: runtimePlatformName(), abi: process.versions.modules, contract: RUNTIME_CONTRACT, browserPackages };
+      const manifest: RuntimeManifest = { schema: 1, ...build, name, platform: runtimePlatformName(), abi: process.versions.modules, contract: RUNTIME_CONTRACT, ...(requires && { requires }), browserPackages };
       const versions = readIndex(root).filter(entry => entry.version !== version);
       const versionRoot = join(root, version);
       mkdirSync(versionRoot, { recursive: true });
@@ -224,6 +220,8 @@ export async function publishNamedRuntime(options: {
       catch (error) { rmSync(destination, { recursive: true }); throw error; }
       return { ...manifest, root: destination };
     });
+    await pruneSupersededBuilds(cache, name);
+    return published;
   } finally { rmSync(staging, { recursive: true, force: true }); }
 }
 
@@ -236,11 +234,7 @@ function openBuild(root: string, managed: boolean): NamedRuntime & { close(): vo
     throw new Error(`Facet runtime ${runtime.name}@${runtime.version} was built for runtime contract ${runtime.contract ?? 'none'}; rebuild it for runtime contract ${RUNTIME_CONTRACT}`);
   }
   if (!managed) return { ...runtime, npm: undefined, close() {} };
-  const leases = join(root, '.leases');
-  mkdirSync(leases, { recursive: true });
-  const path = join(leases, `${process.pid}-${randomUUID()}`);
-  writeFileSync(path, '', { flag: 'wx' });
-  return { ...runtime, close: () => rmSync(path, { force: true }) };
+  return { ...runtime, close: takeLease(join(root, '.leases')) };
 }
 
 export async function openNamedRuntime(options: { selector: string; cache?: string }): Promise<NamedRuntime & { close(): void }> {
@@ -249,11 +243,11 @@ export async function openNamedRuntime(options: { selector: string; cache?: stri
   if (pathSelector(selector)) {
     const path = resolve(selector);
     const root = existsSync(path) ? realpathSync(path) : path;
-    const [name, version, id, extra] = relative(store, root).split(sep);
-    const managed = !!name && !!version && !!id && !extra && namePattern.test(name) && versionPattern.test(version) && idPattern.test(id);
-    return managed ? withRuntimeLock(nameRoot(store, name), () => openBuild(root, true)) : Promise.resolve(openBuild(root, false));
+    const [directory, version, id, extra] = relative(store, root).split(sep);
+    const managed = !!directory && !!version && !!id && !extra && directoryPattern.test(directory) && versionPattern.test(version) && idPattern.test(id);
+    return managed ? withRuntimeLock(nameRoot(store, directoryName(directory)), () => openBuild(root, true)) : Promise.resolve(openBuild(root, false));
   }
-  const { name, version } = parseName(selector);
+  const { name, version } = parseRuntimeSelector(selector);
   const root = nameRoot(store, name);
   if (!existsSync(root)) indexedBuild(root, selector, version);
   return withRuntimeLock(root, () => {
@@ -264,41 +258,34 @@ export async function openNamedRuntime(options: { selector: string; cache?: stri
   });
 }
 
-function hasReaders(root: string): boolean {
-  const leases = join(root, '.leases');
-  if (!existsSync(leases)) return false;
-  return readdirSync(leases).some(lease => {
-    const match = /^(\d+)-/.exec(lease);
-    if (!match || Number(match[1]) <= 0) return true;
-    try { process.kill(Number(match[1]), 0); return true; }
-    catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
-  });
-}
+const hasReaders = (root: string) => hasLiveLeases(join(root, '.leases'));
 
 /**
  * Removes the builds of a runtime name that its index no longer lists and that no live process holds a
  * lease on. Publication only adds builds, so without this every rebuild of a linked checkout stays on disk.
  */
-export async function pruneSupersededBuilds(cache: string, name: string): Promise<string[]> {
+export async function pruneSupersededBuilds(cache: string, name: string, options: { dryRun?: boolean } = {}): Promise<string[]> {
   const root = nameRoot(canonicalStore(cache), name);
   if (!existsSync(root)) return [];
   return withRuntimeLock(root, () => {
     const current = new Set(readIndex(root).map(build => join(root, build.version, build.id)));
     const removed: string[] = [];
     for (const version of readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && versionPattern.test(entry.name))) {
-      for (const build of readdirSync(join(root, version.name), { withFileTypes: true }).filter(entry => entry.isDirectory() && idPattern.test(entry.name))) {
-        const directory = join(root, version.name, build.name);
+      const versionRoot = join(root, version.name);
+      for (const build of readdirSync(versionRoot, { withFileTypes: true }).filter(entry => entry.isDirectory() && idPattern.test(entry.name))) {
+        const directory = join(versionRoot, build.name);
         if (current.has(directory) || hasReaders(directory)) continue;
-        rmSync(directory, { recursive: true });
+        if (!options.dryRun) rmSync(directory, { recursive: true });
         removed.push(directory);
       }
+      if (!options.dryRun && readdirSync(versionRoot).length === 0) rmSync(versionRoot, { recursive: true });
     }
     return removed;
   });
 }
 
 export async function deleteNamedRuntime(cache: string, selector: string): Promise<RuntimeBuild> {
-  const { name, version } = parseName(selector);
+  const { name, version } = parseRuntimeSelector(selector);
   const root = nameRoot(canonicalStore(cache), name);
   if (!existsSync(root)) indexedBuild(root, selector, version);
   return withRuntimeLock(root, () => {

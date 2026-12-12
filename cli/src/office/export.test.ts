@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'puppeteer-core';
 import JSZip from 'jszip';
 import sharp from 'sharp';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { generateOfficeBuffer } from './index.js';
 import { officeText } from '../../test/office-xml.js';
 

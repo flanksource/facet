@@ -1,5 +1,5 @@
-import type { Browser } from 'puppeteer-core';
-import { launchBrowser } from './pdf-generator.js';
+import type { RenderBrowser } from '../browser/chrome.js';
+import { acquireBrowser } from '../browser/pool.js';
 import { renderMermaidInPage } from './browser-readiness.js';
 import { applyBrowserLayout, type BrowserLayout } from './render-layout.js';
 
@@ -8,11 +8,12 @@ export function hasMermaidCodeBlocks(html: string): boolean {
 }
 
 /** Materialize browser-backed Markdown extensions into self-contained HTML. */
-export async function renderBrowserHTML(options: { html: string; browser?: Browser; layout?: BrowserLayout }): Promise<string> {
+export async function renderBrowserHTML(options: { html: string; browser?: RenderBrowser; layout?: BrowserLayout }): Promise<string> {
   const { html } = options;
   if (!hasMermaidCodeBlocks(html) && !options.layout) return html;
 
-  const browser = options.browser ?? await launchBrowser();
+  const held = options.browser ? undefined : await acquireBrowser();
+  const browser = options.browser ?? held!;
   try {
     const page = await browser.newPage();
     try {
@@ -25,6 +26,6 @@ export async function renderBrowserHTML(options: { html: string; browser?: Brows
       await page.close();
     }
   } finally {
-    if (!options.browser) await browser.close();
+    await held?.close();
   }
 }
