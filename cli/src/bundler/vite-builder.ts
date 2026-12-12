@@ -25,7 +25,8 @@ import { spawnLowPriority } from '../utils/subprocess-priority.js';
 import { AbortLock } from '../utils/abort-lock.js';
 import { assetPath } from '../utils/assets.js';
 import { readRuntimeSourceLinks } from '../runtime/link-build.js';
-import { checkProjectPeers, unpackLayerManifest, type RuntimeLayers } from '../runtime/layers.js';
+import { checkEnvironmentPeers } from '../runtime/build-layers.js';
+import { unpackLayerManifest, type RuntimeLayers } from '../runtime/layers.js';
 import { extendRuntimeChain, loadRuntimeChain, registeredProjectRuntimes, resolveRuntimeChain, runtimeSelection, runtimeSelectionKey, type RuntimeChain } from '../runtime/chain.js';
 
 const warned = new Set<string>();
@@ -98,7 +99,7 @@ export async function prepareModules(
       const environment = await ensureEnvironment({
         cacheRoot: sharedRuntimeCacheRoot(), manifest: extra, npmrc: readFileSync(join(facetRoot, '.npmrc'), 'utf8'), logger, invalidate: clearCache,
         install: root => installModules(root, { logger, autoInstallPeers: false }),
-        checkPeers: root => checkProjectPeers(root, Object.keys(dependencies), inherited(chain)),
+        checkPeers: root => checkEnvironmentPeers({ root, names: Object.keys(dependencies), inherited: inherited(chain), chainModules: loadRuntimeChain(chain).nodeModules }),
       });
       chain = extendRuntimeChain(chain, [{ directory: environment.root, layers: emptyLayers, libraries: [] }]);
     }

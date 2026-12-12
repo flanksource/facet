@@ -84,7 +84,7 @@ export function checkProjectPeers(root: string, names: string[], inherited: Reco
     const pkg = JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')) as { peerDependencies?: Record<string, string> };
     for (const [peer, range] of Object.entries(pkg.peerDependencies ?? {})) {
       const version = inherited[peer];
-      if (version && !satisfies(version, range)) throw new Error(`${name} requires ${peer}@${range}; the Facet runtime provides ${peer}@${version}`);
+      if (version && !satisfies(version, range, { includePrerelease: true })) throw new Error(`${name} requires ${peer}@${range}; the Facet runtime provides ${peer}@${version}`);
     }
   }
 }

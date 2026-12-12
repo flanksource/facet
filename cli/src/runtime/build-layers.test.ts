@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildProjectLayer, checkMissingPeers } from './build-layers.js';
+import { buildProjectLayer, checkEnvironmentPeers, checkMissingPeers } from './build-layers.js';
 import { createRuntimeBuildProgress } from './build-progress.js';
 import { layersFile, type RuntimeCompiler } from './layers.js';
 
@@ -51,6 +51,32 @@ describe('checkMissingPeers', () => {
   });
 });
 
+describe('checkEnvironmentPeers', () => {
+  const plugin = (peers: Record<string, string>) => install(join(root, 'node_modules'), 'example-plugin', { peerDependencies: peers });
+
+  it('rejects a dependency environment whose mandatory peer neither it nor the render chain provides', () => {
+    plugin({ 'required-peer': '^1.0.0' });
+
+    expect(() => checkEnvironmentPeers({ root, names: ['example-plugin'], inherited: {}, chainModules }))
+      .toThrow('example-plugin requires peer required-peer@^1.0.0, which neither the project nor the Facet runtime provides; add required-peer to the project dependencies');
+  });
+
+  it('still rejects a peer the chain provides at an incompatible version', () => {
+    plugin({ react: '^17.0.0' });
+    install(chainModules, 'react');
+
+    expect(() => checkEnvironmentPeers({ root, names: ['example-plugin'], inherited: { react: '18.3.1' }, chainModules }))
+      .toThrow('example-plugin requires react@^17.0.0; the Facet runtime provides react@18.3.1');
+  });
+
+  it('accepts peers the chain provides at a compatible version', () => {
+    plugin({ react: '^18.0.0' });
+    install(chainModules, 'react');
+
+    expect(() => checkEnvironmentPeers({ root, names: ['example-plugin'], inherited: { react: '18.3.1' }, chainModules })).not.toThrow();
+  });
+});
+
 describe('buildProjectLayer', () => {
   const kit = '@example/report-kit';
   const inheritedId = 'example-icons@2.0.0';
@@ -86,9 +112,8 @@ describe('buildProjectLayer', () => {
     install(join(root, 'node_modules'), kit, { version: '1.0.0' }, { 'index.mjs': 'export const kit = 1;' });
   }
 
-  const build = () => buildProjectLayer({
-    root, api: fakeCompiler(), npmrc: '', progress: progress(), extras: [kit], chainModules,
-    project: { name: '@example/report-project', version: '4.5.6' },
+  const build = (extras = [kit], api = fakeCompiler()) => buildProjectLayer({
+    root, api, npmrc: '', progress: progress(), extras, chainModules,
     inherited: { versions: { react: '18.3.1', 'example-icons': '2.0.0' }, browserPackages: inheritedPackages },
   });
 
@@ -110,11 +135,15 @@ describe('buildProjectLayer', () => {
     });
   });
 
-  it("records the project package's own name and version beside its dependencies so renders do not install it again", async () => {
+  it("builds the project package's own exports beside its dependencies and records its version, so renders import it from the runtime instead of installing it", async () => {
     projectInstall();
+    const project = '@example/report-project';
+    install(join(root, 'node_modules'), project, { version: '4.5.6' }, { 'index.mjs': 'export const project = 1;' });
+    const api = fakeCompiler();
 
-    const layers = await build();
+    const layers = await build([kit, project], api);
 
-    expect(layers.versions).toEqual({ [kit]: '1.0.0', '@example/report-project': '4.5.6' });
+    expect({ versions: layers.versions, discovered: vi.mocked(api.discoverRuntimeExports).mock.calls.map(([call]) => call.packages) })
+      .toEqual({ versions: { [kit]: '1.0.0', [project]: '4.5.6' }, discovered: [[kit, project]] });
   });
 });

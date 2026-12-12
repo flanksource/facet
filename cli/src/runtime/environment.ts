@@ -1,10 +1,11 @@
 import type { Logger } from '../utils/logger.js';
 export interface RuntimeEnvironment { root: string; nodeModules: string; identity: string }
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { withFileLock } from '../utils/file-lease.js';
 import { dependencyManifest } from './dependencies.js';
-import { retainLease } from './retained-lease.js';
+import { entryLockTimeoutMs, retainLease } from './retained-lease.js';
 
 export interface EnvironmentOptions {
   cacheRoot: string;
@@ -36,24 +37,11 @@ function verify(root: string, dependencies: Record<string, string>): void {
   }
 }
 
-async function lock(path: string): Promise<() => void> {
-  const deadline = Date.now() + 300_000;
-  while (true) {
-    try {
-      const descriptor = openSync(path, 'wx', 0o600);
-      writeFileSync(descriptor, JSON.stringify({ pid: process.pid }));
-      return () => { closeSync(descriptor); unlinkSync(path); };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (Date.now() > deadline) throw new Error(`Timed out waiting for runtime environment lock ${path}; inspect its owner before removing a stale lock`);
-      await new Promise(resolve => setTimeout(resolve, 25));
-    }
-  }
-}
-
 /**
  * Installs a template's extra dependencies once per manifest. The install holds only those packages, not
  * the render chain, so a new Facet or Clicky UI build reuses it; renders compose it on top of their chain.
+ * The identity lock is held from the lookup until the environment is leased, which is also the lock
+ * `facet runtime prune` takes before it checks for leases and removes an environment.
  */
 export async function ensureEnvironment(options: EnvironmentOptions): Promise<RuntimeEnvironment> {
   const manifest = dependencyManifest(options.manifest);
@@ -63,8 +51,7 @@ export async function ensureEnvironment(options: EnvironmentOptions): Promise<Ru
   const dependencies = manifest.dependencies as Record<string, string>;
   if (!dependencies || typeof dependencies !== 'object' || Array.isArray(dependencies) || Object.entries(dependencies).some(([name, spec]) => !/^(?:@[a-z0-9._-]+\/)?[a-z0-9][a-z0-9._-]*$/i.test(name) || typeof spec !== 'string' || !spec)) throw new Error('Runtime dependencies must map valid package names to nonempty version strings');
   mkdirSync(parent, { recursive: true });
-  const release = await lock(`${base}.lock`);
-  try {
+  return withFileLock(`${base}.lock`, async () => {
     const pointer = `${base}.current.json`;
     const generation = existsSync(pointer) ? JSON.parse(readFileSync(pointer, 'utf8')).generation as string : identity;
     if (!new RegExp(`^${identity}(?:-[a-f0-9-]+)?$`).test(generation)) throw new Error(`Invalid runtime generation at ${pointer}`);
@@ -87,7 +74,7 @@ export async function ensureEnvironment(options: EnvironmentOptions): Promise<Ru
       renameSync(pending, pointer);
     }
     return { root, nodeModules: join(root, 'node_modules'), identity };
-  } finally { release(); }
+  }, { timeoutMs: entryLockTimeoutMs });
 }
 
 async function installEnvironment(options: EnvironmentOptions & { identity: string; root: string; dependencies: Record<string, string> }): Promise<void> {

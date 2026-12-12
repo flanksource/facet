@@ -7,7 +7,7 @@ import { isRuntimeBuildGit, type RuntimeBuildGit } from './build-git.js';
 import { takeLease } from '../utils/file-lease.js';
 import type { RuntimeEnvironment } from './environment.js';
 import { runtimePlatformName, type RuntimePlatform } from './platform.js';
-import { retainLease } from './retained-lease.js';
+import { retainLease, withEntryLock } from './retained-lease.js';
 
 export interface RuntimePayload {
   schema: 1;
@@ -41,8 +41,11 @@ export async function materializeRuntime(options: { payload: RuntimePayload; arc
   if (runtimePlatformName(options.payload.target) !== runtimePlatformName()) throw new Error(`Installed runtime targets ${runtimePlatformName(options.payload.target)}; this machine needs ${runtimePlatformName()}`);
   const { payload } = options;
   const root = join(options.cacheRoot, 'runtimes', payload.sha256);
-  await extractVerifiedArchive({ archive: options.archive, sha256: payload.sha256, root, label: 'Installed runtime', verify: directory => verifyRuntime(directory, payload) });
-  retainLease(root);
+  // Extraction and the lease share the payload's lock, so a prune cannot delete the runtime after it is verified and before it is leased.
+  await withEntryLock(root, async () => {
+    await extractVerifiedArchive({ archive: options.archive, sha256: payload.sha256, root, label: 'Installed runtime', verify: directory => verifyRuntime(directory, payload) });
+    retainLease(root);
+  });
   return { root, nodeModules: join(root, 'node_modules'), identity: payload.sha256 };
 }
 

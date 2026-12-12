@@ -1,8 +1,9 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { hasLiveLeases } from '../utils/file-lease.js';
+import { hasLiveLeases, withFileLock } from '../utils/file-lease.js';
 import { environmentSchema } from './environment.js';
 import { listNamedRuntimes, pruneSupersededBuilds } from './named.js';
+import { entryLockTimeoutMs, withEntryLock } from './retained-lease.js';
 
 export interface PruneOptions {
   cache: string;
@@ -63,11 +64,14 @@ export async function pruneRuntimeCache(options: PruneOptions): Promise<PrunedEn
   }
   const removed = new Set(pruned.map(entry => entry.path));
   // A payload or `<sha>.tmp-<uuid>` extraction another CLI is using holds a lease; one whose process exited does not.
+  // A reader takes its lease under the payload's lock, so a lease cannot appear between this check and the removal.
   for (const entry of entries(join(cache, 'runtimes')).filter(entry => entry.isDirectory() && entry.name !== currentPayload)) {
     const path = join(cache, 'runtimes', entry.name);
-    if (hasLiveLeases(join(path, '.leases'))) continue;
-    removed.add(path);
-    remove('shipped runtime', path);
+    await withEntryLock(join(cache, 'runtimes', entry.name.split('.tmp-')[0]!), () => {
+      if (!existsSync(path) || hasLiveLeases(join(path, '.leases'))) return;
+      removed.add(path);
+      remove('shipped runtime', path);
+    });
   }
   // `graphs/.<id>-…` is a graph its loader is still composing.
   for (const entry of entries(join(cache, 'graphs')).filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))) {
@@ -76,10 +80,13 @@ export async function pruneRuntimeCache(options: PruneOptions): Promise<PrunedEn
   }
   for (const entry of entries(join(cache, 'environments')).filter(entry => entry.isDirectory())) {
     const path = join(cache, 'environments', entry.name);
-    // A held `<identity>.lock` means an install of that environment is in progress; a lease means a render reads it.
-    if (existsSync(join(cache, 'environments', `${entry.name.slice(0, 64)}.lock`)) || hasLiveLeases(join(path, '.leases'))) continue;
-    const used = environmentUse(path);
-    if (used === undefined || now - used > unusedFor) remove('environment', path);
+    // The `<identity>.lock` is held while an environment is installed, looked up and leased, so waiting for it
+    // leaves no install in progress, and the lease and last use read under it cannot change before the removal.
+    await withFileLock(join(cache, 'environments', `${entry.name.slice(0, 64)}.lock`), () => {
+      if (!existsSync(path) || hasLiveLeases(join(path, '.leases'))) return;
+      const used = environmentUse(path);
+      if (used === undefined || now - used > unusedFor) remove('environment', path);
+    }, { timeoutMs: entryLockTimeoutMs });
   }
   for (const obsolete of ['dev', '.spec-projects']) {
     const path = join(cache, obsolete);
