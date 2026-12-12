@@ -1,5 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
@@ -37,6 +37,13 @@ afterEach(async () => {
 const hour = 3_600_000;
 const pids = () => listBrowserInstances(cache).map(instance => instance.pid);
 const gone = () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+
+/** A pid that belonged to a process that has exited. */
+function deadPid(): number {
+  const { pid } = spawnSync(process.execPath, ['-e', '0']);
+  expect(processAlive(pid)).toBe(false);
+  return pid;
+}
 
 /** An idle process that is not Chrome, or one whose command line names `profile` the way a pooled Chrome's does. */
 async function startProcess(profile?: string): Promise<number> {
@@ -200,6 +207,46 @@ describe('acquireBrowser', () => {
     expect({ leases: listBrowserInstances(cache)[0]?.leases, connected: connected!.connected }).toEqual({ leases: 0, connected: false });
   });
 
+  it('retires an instance whose lease was left by a crashed render, since that render\'s browser contexts may still be open', async () => {
+    const crashed = await acquireBrowser({ cache });
+    await crashed.createBrowserContext();
+    const [old] = listBrowserInstances(cache);
+    const leases = join(old!.root, 'leases');
+    renameSync(join(leases, readdirSync(leases)[0]!), join(leases, `${deadPid()}-crashed`));
+
+    const next = await acquireBrowser({ cache });
+    const replaced = pids();
+    await next.close();
+
+    expect({ replaced: replaced.includes(old!.pid), oldAlive: processAlive(old!.pid), instances: replaced.length }).toEqual({ replaced: false, oldAlive: false, instances: 1 });
+  });
+
+  it('closes every context the render left open even when one fails to close, and retires the instance', async () => {
+    const browser = await acquireBrowser({ cache });
+    const [instance] = listBrowserInstances(cache);
+    const first = await browser.createBrowserContext();
+    const second = await browser.createBrowserContext();
+    vi.spyOn(second, 'close').mockRejectedValueOnce(new Error('context gone'));
+
+    await expect(browser.close()).rejects.toThrow('context gone');
+
+    expect({ firstClosed: first.closed, alive: processAlive(instance!.pid), instances: pids().length }).toEqual({ firstClosed: true, alive: false, instances: 0 });
+  });
+
+  it('retires the instance when the connection dropped before the render could close its contexts', async () => {
+    const connect = puppeteer.connect.bind(puppeteer);
+    let connected: Browser | undefined;
+    vi.spyOn(puppeteer, 'connect').mockImplementationOnce(async options => (connected = await connect(options)));
+    const browser = await acquireBrowser({ cache });
+    const [instance] = listBrowserInstances(cache);
+    await browser.createBrowserContext();
+    await connected!.disconnect();
+
+    await browser.close();
+
+    expect({ alive: processAlive(instance!.pid), instances: pids().length }).toEqual({ alive: false, instances: 0 });
+  });
+
   it('replaces an unresponsive instance without signalling a process that is not that Chrome', async () => {
     await (await acquireBrowser({ cache })).close();
     const pool = join(listBrowserInstances(cache)[0]!.root, '..', '..');
@@ -246,6 +293,18 @@ describe('stopBrowserInstances', () => {
     const stopped = await stopBrowserInstances({ cache, closeTimeoutMs: 300 });
 
     expect({ stopped: stopped.length, strangerAlive: processAlive(stranger), root: existsSync(root) }).toEqual({ stopped: 1, strangerAlive: true, root: false });
+  });
+
+  it('keeps the record, and fails, when a pid that ignored the close cannot be identified on this platform', async () => {
+    const pid = await startProcess();
+    const root = plantInstance({ pid, wsEndpoint: refusedEndpoint });
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+
+    try { await expect(stopBrowserInstances({ cache, closeTimeoutMs: 300 })).rejects.toThrow(new RegExp(`cannot verify.*pid ${pid}`, 's')); }
+    finally { Object.defineProperty(process, 'platform', platform); }
+
+    expect({ alive: processAlive(pid), root: existsSync(root) }).toEqual({ alive: true, root: true });
   });
 });
 

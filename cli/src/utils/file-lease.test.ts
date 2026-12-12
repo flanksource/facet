@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { processAlive, readLockObservation, reclaimStaleLock, withFileLock } from './file-lease.js';
+import { hasAbandonedLeases, processAlive, readLockObservation, reclaimStaleLock, withFileLock } from './file-lease.js';
 
 let directory: string;
 let lock: string;
@@ -21,6 +21,25 @@ function deadPid(): number {
 }
 
 const ageLock = (path: string, ms: number) => utimesSync(path, new Date(Date.now() - ms), new Date(Date.now() - ms));
+
+describe('hasAbandonedLeases', () => {
+  const lease = (pid: number) => writeFileSync(join(directory, `${pid}-abc`), '');
+
+  it.each([
+    ['a lease whose process exited', () => lease(deadPid()), true],
+    ['only leases of live processes', () => lease(process.pid), false],
+    ['a lease without a positive pid, whose owner is unknown', () => writeFileSync(join(directory, 'orphan'), ''), false],
+    ['no leases', () => undefined, false],
+  ])('reports %s', (_, arrange, expected) => {
+    arrange();
+
+    expect(hasAbandonedLeases(directory)).toBe(expected);
+  });
+
+  it('reports a lease directory that does not exist as having none', () => {
+    expect(hasAbandonedLeases(join(directory, 'missing'))).toBe(false);
+  });
+});
 
 describe('withFileLock', () => {
   it('publishes the owner pid with the lock and leaves nothing but the lock while held, nothing after', async () => {

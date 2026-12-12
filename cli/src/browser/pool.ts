@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import puppeteer, { type Browser, type BrowserContext } from 'puppeteer-core';
 import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
-import { hasLiveLeases, processAlive, takeLease, withFileLock } from '../utils/file-lease.js';
+import { hasAbandonedLeases, hasLiveLeases, processAlive, takeLease, withFileLock } from '../utils/file-lease.js';
 import type { Logger } from '../utils/logger.js';
 import { applySpawnedProcessPriority } from '../utils/subprocess-priority.js';
 import { buildBrowserLaunchOptions, launchBrowser, requireChromePath, type HeldBrowser } from './chrome.js';
@@ -79,9 +79,8 @@ function listInstances(pool: string, now: number): PooledInstance[] {
   });
 }
 
-/** The command line of a live process; undefined when it exited or the platform cannot report one. */
+/** The command line of a live process; undefined when it exited. Not called where the platform cannot report one. */
 function processCommand(pid: number): string | undefined {
-  if (process.platform === 'win32') return undefined;
   if (process.platform === 'linux') {
     try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' '); }
     catch (error) { if (vanished(error) || (error as NodeJS.ErrnoException).code === 'ESRCH') return undefined; throw error; }
@@ -90,8 +89,14 @@ function processCommand(pid: number): string | undefined {
   catch (error) { if ((error as { status?: number }).status === 1) return undefined; throw error; }
 }
 
-/** Whether `instance.pid` is still the Chrome launched with this instance's profile, not an unrelated process that reused the pid. */
-const isPooledChrome = (instance: PooledInstance) => processCommand(instance.pid)?.includes(`--user-data-dir=${resolve(instance.root, 'profile')}`) ?? false;
+/**
+ * Whether `instance.pid` is still the Chrome launched with this instance's profile or an unrelated process
+ * that reused the pid. `unknown` where the platform cannot report a command line: that is not evidence of a stranger.
+ */
+function pidIdentity(instance: PooledInstance): 'chrome' | 'other' | 'unknown' {
+  if (process.platform === 'win32') return 'unknown';
+  return processCommand(instance.pid)?.includes(`--user-data-dir=${resolve(instance.root, 'profile')}`) ? 'chrome' : 'other';
+}
 
 function signalProcess(pid: number, signal: NodeJS.Signals): void {
   try { process.kill(pid, signal); }
@@ -135,7 +140,9 @@ async function closeInstance(instance: PooledInstance, options: { logger?: Logge
     try { await closeGracefully(instance.wsEndpoint, closeTimeoutMs); }
     catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      if (!isPooledChrome(instance)) {
+      const identity = pidIdentity(instance);
+      if (identity === 'unknown') throw new Error(`Pooled Chrome ${instance.pid} did not accept a close (${reason}) and this platform cannot verify that pid ${instance.pid} is still that Chrome; not signalling it and keeping ${instance.root}. Stop the process yourself, then remove that directory`);
+      if (identity === 'other') {
         logger?.warn(`Pooled Chrome ${instance.pid} did not accept a close (${reason}) and pid ${instance.pid} is not that Chrome; leaving the process alone and dropping its record`);
         rmSync(instance.root, { recursive: true, force: true });
         return;
@@ -152,7 +159,19 @@ async function closeInstance(instance: PooledInstance, options: { logger?: Logge
   rmSync(instance.root, { recursive: true, force: true });
 }
 
-/** Under the pool lock: drops instances that died or never finished launching, and closes retired idle ones. */
+const retiredMarker = (instance: Pick<PooledInstance, 'root'>) => join(instance.root, 'retired');
+
+/** Takes no new leases and is closed once its last lease is released: for an instance whose browser contexts may be left open in Chrome. */
+function retireInstance(instance: Pick<PooledInstance, 'root'>, reason: string): void {
+  if (existsSync(instance.root)) writeFileSync(retiredMarker(instance), reason);
+}
+
+/**
+ * Under the pool lock: drops instances that died or never finished launching, and closes retired idle ones.
+ * Returns the instances that can take a new lease. An instance is retired when it is too old, was marked
+ * retired by a render that could not close its contexts, or holds a lease of a process that exited (a
+ * crashed render never closed its contexts, and Chrome keeps them until it exits).
+ */
 async function reap(pool: string, options: { now: number; maxAgeMs: number; logger?: Logger }): Promise<PooledInstance[]> {
   const directory = join(pool, 'instances');
   for (const id of readdirSync(directory)) {
@@ -160,12 +179,17 @@ async function reap(pool: string, options: { now: number; maxAgeMs: number; logg
     const instance = readInstance(root);
     if (!instance || !processAlive(instance.pid)) rmSync(root, { recursive: true, force: true });
   }
-  const live: PooledInstance[] = [];
+  const reusable: PooledInstance[] = [];
   for (const instance of listInstances(pool, options.now)) {
-    if (instance.ageMs > options.maxAgeMs && !hasLiveLeases(join(instance.root, 'leases'))) await closeInstance(instance, { logger: options.logger });
-    else live.push(instance);
+    const leases = join(instance.root, 'leases');
+    const abandoned = hasAbandonedLeases(leases);
+    if (instance.ageMs <= options.maxAgeMs && !abandoned && !existsSync(retiredMarker(instance))) reusable.push(instance);
+    else if (!hasLiveLeases(leases)) {
+      if (abandoned) options.logger?.warn(`A render of pooled Chrome ${instance.pid} exited without releasing it; restarting Chrome to drop the browser contexts it left open`);
+      await closeInstance(instance, { logger: options.logger });
+    }
   }
-  return live;
+  return reusable;
 }
 
 async function launchInstance(pool: string, options: { chromePath: string; sandbox: boolean; now: number; logger?: Logger }): Promise<PooledInstance> {
@@ -254,8 +278,8 @@ export async function acquireBrowser(options: PoolOptions = {}): Promise<HeldBro
   const lock = join(pool, '.lock');
   for (let attempt = 0; ; attempt++) {
     const { instance, release } = await withFileLock(lock, async () => {
-      const live = await reap(pool, { now: now(), maxAgeMs, logger });
-      const instance = live.filter(candidate => candidate.ageMs <= maxAgeMs).sort((a, b) => a.ageMs - b.ageMs)[0]
+      const reusable = await reap(pool, { now: now(), maxAgeMs, logger });
+      const instance = reusable.sort((a, b) => a.ageMs - b.ageMs)[0]
         ?? await launchInstance(pool, { chromePath, sandbox, now: now(), logger });
       return { instance, release: takeLease(join(instance.root, 'leases')) };
     }, { timeoutMs: lockTimeoutMs });
@@ -298,18 +322,26 @@ async function leasedBrowser(options: {
       return created;
     },
     close: () => closing ??= (async () => {
-      try {
-        // Renders close the contexts they create themselves; release closes whatever they left open.
-        if (browser.connected) for (const created of contexts.reverse()) if (!created.closed) await created.close();
-      } finally {
-        await browser.disconnect();
-        release();
+      // Renders close the contexts they create themselves; release closes whatever they left open. A context
+      // that stays open in Chrome would accumulate in a reused instance, so the instance is retired instead.
+      const open = contexts.filter(created => !created.closed).reverse();
+      const failures: unknown[] = [];
+      if (open.length && !browser.connected) {
+        logger?.warn(`Lost the connection to pooled Chrome ${instance.pid} with ${open.length} browser context(s) still open; retiring it`);
+        retireInstance(instance, 'connection lost with browser contexts open');
+      } else {
+        for (const created of open) {
+          try { await created.close(); } catch (error) { failures.push(error); }
+        }
+        if (failures.length) retireInstance(instance, 'a browser context failed to close');
       }
-      if (now() - Date.parse(instance.startedAt) > maxAgeMs) {
+      try { await browser.disconnect(); } finally { release(); }
+      if (now() - Date.parse(instance.startedAt) > maxAgeMs || existsSync(retiredMarker(instance))) {
         await withFileLock(lock, async () => {
           if (!hasLiveLeases(join(instance.root, 'leases')) && existsSync(instance.root)) await closeInstance(instance, { logger });
         }, { timeoutMs: lockTimeoutMs });
       }
+      if (failures.length) throw failures.length === 1 ? failures[0] : new AggregateError(failures, `${failures.length} browser contexts failed to close`);
     })(),
   };
 }

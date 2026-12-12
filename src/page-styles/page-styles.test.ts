@@ -116,11 +116,24 @@ describe('page-styles', () => {
 
   it('keeps a loose-list paragraph at its list item size, after the global p rule so it wins', () => {
     const css = readFileSync(builtStyles, 'utf8');
-    const itemParagraph = css.indexOf(".prose li > p:not([class*='text-'])");
+    const itemParagraph = css.indexOf('.prose li > p:not(');
     const globalParagraph = css.search(/^p \{/m);
     expect(globalParagraph).toBeGreaterThan(-1);
     expect(itemParagraph).toBeGreaterThan(globalParagraph);
     expect(css.slice(itemParagraph, css.indexOf('}', itemParagraph))).toMatch(/font-size:\s*1em/);
+  });
+
+  it('exempts only font-size utilities, not colour or alignment utilities, from the loose-list paragraph size', () => {
+    const css = readFileSync(builtStyles, 'utf8');
+    const selector = css.slice(css.indexOf('.prose li > p:not('), css.indexOf('{', css.indexOf('.prose li > p:not(')));
+    const exempting = [...selector.matchAll(/\[class\*=['"]([^'"]+)['"]\]/g)].map((match) => match[1]!);
+    const exempt = (classes: string) => exempting.some((fragment) => classes.includes(fragment));
+    const sizes = ['text-xs', 'text-sm', 'text-base', 'text-lg', 'text-xl', 'text-2xl', 'md:text-lg', 'text-[12pt]', 'text-[0.9em]'];
+    const notSizes = ['text-gray-500', 'text-center', 'text-right', 'text-blue-600', 'font-bold text-slate-900', 'text-[#334155]', 'text-balance'];
+    expect({
+      sizes: sizes.filter((classes) => !exempt(classes)),
+      notSizes: notSizes.filter(exempt),
+    }).toEqual({ sizes: [], notSizes: [] });
   });
 
   it('rejects late CSS imports instead of dropping them', async () => {

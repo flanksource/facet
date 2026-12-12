@@ -454,8 +454,15 @@ p {
  * (0.9em), so the paragraph keeps the item's size instead of stepping down again
  * (0.9em x 0.9em = 8.1pt vs 9pt in a tight list). This rule is unlayered like the
  * `p` rule above, which a layered rule could not override. Paragraphs carrying
- * their own text-* utility are left alone. */
-.prose li > p:not([class*='text-']):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+ * their own font-size utility (text-xs..text-9xl, text-[12pt], text-[length:...])
+ * are left alone; colour and alignment utilities (text-gray-500, text-center) are not. */
+.prose li > p:not(
+    [class*='text-xs'], [class*='text-sm'], [class*='text-base'], [class*='text-lg'], [class*='text-xl'],
+    [class*='text-2xl'], [class*='text-3xl'], [class*='text-4xl'], [class*='text-5xl'], [class*='text-6xl'],
+    [class*='text-7xl'], [class*='text-8xl'], [class*='text-9xl'],
+    [class*='text-[length:'], [class*='text-[0'], [class*='text-[1'], [class*='text-[2'], [class*='text-[3'], [class*='text-[4'],
+    [class*='text-[5'], [class*='text-[6'], [class*='text-[7'], [class*='text-[8'], [class*='text-[9'], [class*='text-[.']
+  ):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
   font-size: 1em;
 }
 
