@@ -47,21 +47,29 @@
 
 
 
-/* Remove max-width from prose class */
+/* Remove max-width from prose class. The typography plugin sets .prose to 1rem
+ * (12pt); sizing it with the body keeps the em element sizes inside it on the
+ * same scale as outside. */
 .prose {
   max-width: none;
+  font-size: 1em;
 }
 
 @layer components {
   .prose :where(li):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
-    font-size: 9pt;
-    line-height: 12pt;
+    font-size: 0.9em;
+    line-height: 1.33;
+  }
+
+  /* A nested item keeps its parent item's size; 0.9em again would shrink every level. */
+  .prose :where(li li):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+    font-size: 1em;
   }
 
   /* Plain table selectors: the typography plugin's later `.prose :where(table|th|td)` rules would win a tie. */
   .prose table:not(:where([class~='not-prose'], [class~='not-prose'] *)) {
-    font-size: 9pt;
-    line-height: 14pt;
+    font-size: 0.9em;
+    line-height: 1.56;
   }
 
   .prose thead th:not(:where([class~='not-prose'], [class~='not-prose'] *)) {
@@ -95,31 +103,31 @@
 
   /* Override typography plugin with higher specificity */
   .prose h1 {
-    font-size: 22pt;
-    line-height: 26pt;
+    font-size: 2.2em;
+    line-height: 1.18;
     margin-bottom: 4mm;
     font-weight: 700;
   }
 
   .prose h2 {
-    font-size: 15pt;
-    line-height: 19pt;
+    font-size: 1.5em;
+    line-height: 1.27;
     margin-top: 4mm;
     margin-bottom: 3mm;
     font-weight: 600;
   }
 
   .prose h3 {
-    font-size: 12pt;
-    line-height: 15pt;
+    font-size: 1.2em;
+    line-height: 1.25;
     margin-top: 3mm;
     margin-bottom: 2mm;
     font-weight: 500;
   }
 
   .prose h4 {
-    font-size: 10pt;
-    line-height: 12pt;
+    font-size: 1em;
+    line-height: 1.2;
     margin-top: 2mm;
     margin-bottom: 2mm;
     font-weight: 600;
@@ -391,19 +399,24 @@ body:has([data-facet-canvas]) {
  * source order meant this block won even while printing, so the print scale
  * never applied. Keep sizes in one place; @media print carries paged spacing
  * only, and the responsive blocks below still adapt narrow screens. */
+/* Element sizes are em, relative to the text they sit in, and line heights are
+ * unitless. Only body is absolute (10pt, rescaled by --facet-font-scale), so a
+ * heading inside a small block stays proportionate to that block instead of
+ * outgrowing the section heading above it. At body level the sizes equal the
+ * old 22/15/12/10/9pt scale. */
 h1 {
   @apply text-slate-900 font-bold;
 
-  font-size: 22pt;
-  line-height: 26pt;
+  font-size: 2.2em;
+  line-height: 1.18;
   margin-bottom: 8mm;
 }
 
 h2 {
   @apply text-slate-900 font-semibold;
 
-  font-size: 15pt;
-  line-height: 19pt;
+  font-size: 1.5em;
+  line-height: 1.27;
   margin-top: 6mm;
   margin-bottom: 4mm;
 }
@@ -411,8 +424,8 @@ h2 {
 h3 {
   @apply text-blue-500 font-medium;
 
-  font-size: 12pt;
-  line-height: 15pt;
+  font-size: 1.2em;
+  line-height: 1.25;
   margin-top: 5mm;
   margin-bottom: 4mm;
 }
@@ -420,8 +433,8 @@ h3 {
 h4 {
   @apply text-gray-600 font-semibold;
 
-  font-size: 10pt;
-  line-height: 12pt;
+  font-size: 1em;
+  line-height: 1.2;
   margin-top: 3mm;
   margin-bottom: 2mm;
 }
@@ -429,11 +442,11 @@ h4 {
 p {
   @apply text-gray-700;
 
-  /* Paragraphs sit one step below body, matching TYPOGRAPHY.P in theme.ts.
+  /* Paragraphs sit one step below body, matching Theme.P in theme.ts.
    * This was previously only asserted by the inline-styled <P> component, so a
    * markdown paragraph and a <P> rendered the same text at different sizes. */
-  font-size: 9pt;
-  line-height: 12pt;
+  font-size: 0.9em;
+  line-height: 1.33;
   margin-bottom: 4mm;
 }
 
@@ -446,8 +459,8 @@ strong {
   @apply bg-gray-100 border border-gray-200 rounded;
 
   font-family: 'Fira Code', Monaco, 'Courier New', monospace;
-  font-size: 9pt;
-  line-height: 12pt;
+  font-size: 0.9em;
+  line-height: 1.33;
   padding: 1pt 2pt;
   border-radius: 1pt;
 }
@@ -458,8 +471,8 @@ blockquote {
 
   margin: 4mm 0;
   padding: 3mm 4mm;
-  font-size: 10pt;
-  line-height: 12pt;
+  font-size: 1em;
+  line-height: 1.2;
   color: #52525b; /* zinc-600 */
 }
 
@@ -547,12 +560,12 @@ blockquote.markdown-alert-caution .markdown-alert-title {
 .markdown-alert-title {
   @apply flex items-center gap-2 font-semibold uppercase tracking-wide;
 
-  /* 7pt/9pt is the text-xs step, set directly rather than with `@apply text-xs`.
-   * `@apply` also pulls in any compound rule matching the class, so applying it
-   * here dragged the `table.text-xs th|td` padding rules in as dead
-   * `table.markdown-alert-title` selectors. */
-  font-size: 7pt;
-  line-height: 9pt;
+  /* 0.7em of the 10pt alert is the text-xs step, set directly rather than with
+   * `@apply text-xs`. `@apply` also pulls in any compound rule matching the
+   * class, so applying it here dragged the `table.text-xs th|td` padding rules
+   * in as dead `table.markdown-alert-title` selectors. */
+  font-size: 0.7em;
+  line-height: 1.29;
   margin-bottom: 1mm;
 }
 
@@ -586,7 +599,7 @@ table {
   width: 100%;
   border-collapse: collapse;
   margin: 5mm 0;
-  font-size: 9pt;
+  font-size: 0.9em;
 }
 
 thead {
@@ -685,7 +698,7 @@ article {
   @apply text-gray-500;
 
   text-align: right;
-  font-size: 10pt;
+  font-size: 1em;
   line-height: 1.2;
 }
 
@@ -723,14 +736,14 @@ article {
 }
 
 .section-header-bar h2 {
-  font-size: 18pt;
+  font-size: 1.8em;
   font-weight: 600;
   color: #fff;
   margin: 0;
 }
 
 .section-header-bar .product-name {
-  font-size: 10pt;
+  font-size: 1em;
   color: #fff;
   font-weight: 400;
 }
@@ -743,16 +756,16 @@ article {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  font-size: 10pt;
-  line-height: 11pt;
+  font-size: 1em;
+  line-height: 1.1;
   margin: auto 0 0;
   padding: 3mm 10mm;
 }
 
 .datasheet-footer p {
   margin: 0 0 1mm;
-  font-size: 8pt;
-  line-height: 10pt;
+  font-size: 0.8em;
+  line-height: 1.25;
 }
 
 .datasheet-footer .footer-left p:first-child {
@@ -829,8 +842,8 @@ article {
   border-top: 0.5pt solid #d1d5db;
   display: flex;
   align-items: center;
-  font-size: 8pt;
-  line-height: 10pt;
+  font-size: 0.8em;
+  line-height: 1.25;
   color: #6b7280;
   margin: 8mm 0 0;
   padding: 2mm 10mm;
@@ -872,8 +885,8 @@ article {
   margin: 8mm 0 0;
   padding: 1mm 10mm;
   text-align: center;
-  font-size: 7pt;
-  line-height: 9pt;
+  font-size: 0.7em;
+  line-height: 1.29;
   color: #9ca3af;
 }
 
