@@ -81,7 +81,7 @@ export async function prepareModules(
     // Clicky UI sources reach it as linked runtimes (`facet runtime default <checkout> --link`).
     const selection = runtimeSelection();
     const pinned = !!selection || skipModules;
-    if (selection) writeFileSync(join(facetRoot, 'package.json'), JSON.stringify({ name: 'facet-render', private: true, type: 'module' }));
+    if (selection) writeFileSync(join(facetRoot, 'package.json'), JSON.stringify({ name: 'facet-render', private: true, type: 'module', dependencies: {} }));
     const manifest = JSON.parse(readFileSync(join(facetRoot, 'package.json'), 'utf8')) as Record<string, unknown>;
     const inherited = (chain: RuntimeChain) => ({ ...installedRuntimePayload().versions, ...loadRuntimeChain(chain).graph.versions });
     let chain = await resolveRuntimeChain();
@@ -108,10 +108,16 @@ export async function prepareModules(
     const base = loadRuntimeChain(chain);
     const links = linkSources ? chain.links.flatMap(link => link.runtime?.links ?? []) : [];
     linkRuntime(facetRoot, {
-      ...base, pinned: selection ? selection.selectors.join(' + ') : skipModules ? chain.label : undefined, compiledCache: join(sharedRuntimeCacheRoot(), 'compiled'),
+      ...base, pinned: selection ? selectedRuntimeNames(chain) : skipModules ? chain.label : undefined, compiledCache: join(sharedRuntimeCacheRoot(), 'compiled'),
       sourceLinks: links.length ? readRuntimeSourceLinks(links) : undefined,
     });
   } finally { rmSync(join(facetRoot, '.npmrc'), { force: true }); }
+}
+
+/** The `--runtime` builds a chain uses, as `name@version`, each once even when it provides both libraries. */
+function selectedRuntimeNames(chain: RuntimeChain): string {
+  const selected = chain.links.flatMap(link => link.source === 'selected' && link.runtime ? [link.runtime] : []);
+  return [...new Set([...selected, ...chain.projects.map(project => project.runtime)].map(runtime => `${runtime.name}@${runtime.version}`))].join(' + ');
 }
 
 /** A dependency environment adds packages for the bundler only; it publishes nothing to the browser graph. */
