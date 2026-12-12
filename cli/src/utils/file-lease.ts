@@ -14,19 +14,29 @@ export function processAlive(pid: number): boolean {
   catch (error) { return !hasCode(error, 'ESRCH'); }
 }
 
-/**
- * Whether any process still holds a lease in `<root>/.leases` (or `directory` itself when given). A lease
- * is a file named `<pid>-<id>`; one without a positive pid is treated as held, since its owner is unknown.
- * A directory that disappears during the scan has no leases.
- */
-export function hasLiveLeases(directory: string): boolean {
+/** The leases in `directory`, as `[name, owner pid]`; a lease without a positive pid has an unknown owner. A directory that disappears has none. */
+function readLeases(directory: string): [name: string, pid: number | undefined][] {
   let leases: string[];
   try { leases = readdirSync(directory); }
-  catch (error) { if (hasCode(error, 'ENOENT')) return false; throw error; }
-  return leases.some(lease => {
-    const match = /^(\d+)-/.exec(lease);
-    return !match || Number(match[1]) <= 0 || processAlive(Number(match[1]));
+  catch (error) { if (hasCode(error, 'ENOENT')) return []; throw error; }
+  return leases.map(lease => {
+    const pid = Number(/^(\d+)-/.exec(lease)?.[1]);
+    return [lease, pid > 0 ? pid : undefined];
   });
+}
+
+/**
+ * Whether any process still holds a lease in `directory`. A lease is a file named `<pid>-<id>`; one without
+ * a positive pid is treated as held, since its owner is unknown. A directory that disappears during the
+ * scan has no leases.
+ */
+export function hasLiveLeases(directory: string): boolean {
+  return readLeases(directory).some(([, pid]) => pid === undefined || processAlive(pid));
+}
+
+/** Whether a process exited while holding a lease in `directory`, leaving behind whatever it had set up under that lease. */
+export function hasAbandonedLeases(directory: string): boolean {
+  return readLeases(directory).some(([, pid]) => pid !== undefined && !processAlive(pid));
 }
 
 /** Writes a lease for this process in `directory` and returns its release. */
