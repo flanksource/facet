@@ -1,6 +1,6 @@
 import puppeteer from 'puppeteer-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildBrowserLaunchOptions } from './pdf-generator.js';
+import { buildBrowserLaunchOptions } from './chrome.js';
 
 describe('buildBrowserLaunchOptions', () => {
   afterEach(() => {
@@ -17,6 +17,18 @@ describe('buildBrowserLaunchOptions', () => {
       executablePath: '/usr/bin/nice',
       ignoreDefaultArgs: true,
       args: ['-n', '10', chromePath, ...chromeArgs],
+    });
+  });
+
+  it("adds a pooled instance's profile and debugging port to Chrome's headless defaults", async () => {
+    vi.stubEnv('FACET_LOW_PRIORITY', '0');
+    const defaults = vi.spyOn(puppeteer, 'defaultArgs').mockResolvedValue(['--headless=new']);
+
+    await buildBrowserLaunchOptions({ chromePath: '/usr/bin/chromium', userDataDir: '/cache/profile', extraArgs: ['--remote-debugging-port=0'] });
+
+    expect(defaults).toHaveBeenCalledWith({
+      headless: true, userDataDir: '/cache/profile',
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--remote-debugging-port=0'],
     });
   });
 });

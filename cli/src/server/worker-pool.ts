@@ -1,6 +1,6 @@
 import type { Browser } from 'puppeteer-core';
 import { readFileSync } from 'node:fs';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { RenderError } from './errors.js';
 import { Logger } from '../utils/logger.js';
 import type { PageRuntimeWorker } from './page-runtime-worker.js';
