@@ -450,6 +450,15 @@ p {
   margin-bottom: 4mm;
 }
 
+/* A loose list wraps item text in <p>. The item is already one step below body
+ * (0.9em), so the paragraph keeps the item's size instead of stepping down again
+ * (0.9em x 0.9em = 8.1pt vs 9pt in a tight list). This rule is unlayered like the
+ * `p` rule above, which a layered rule could not override. Paragraphs carrying
+ * their own text-* utility are left alone. */
+.prose li > p:not([class*='text-']):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+  font-size: 1em;
+}
+
 strong {
   @apply font-semibold text-slate-900;
 }

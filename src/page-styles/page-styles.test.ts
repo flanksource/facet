@@ -114,6 +114,15 @@ describe('page-styles', () => {
     expect(css).toContain('data-facet-canvas');
   });
 
+  it('keeps a loose-list paragraph at its list item size, after the global p rule so it wins', () => {
+    const css = readFileSync(builtStyles, 'utf8');
+    const itemParagraph = css.indexOf(".prose li > p:not([class*='text-'])");
+    const globalParagraph = css.search(/^p \{/m);
+    expect(globalParagraph).toBeGreaterThan(-1);
+    expect(itemParagraph).toBeGreaterThan(globalParagraph);
+    expect(css.slice(itemParagraph, css.indexOf('}', itemParagraph))).toMatch(/font-size:\s*1em/);
+  });
+
   it('rejects late CSS imports instead of dropping them', async () => {
     const { wrapFacetStylesInLayer } = await import('./recipe.mjs');
     expect(() => wrapFacetStylesInLayer('h1{}\n@import "late.css";')).toThrow(/must precede/);

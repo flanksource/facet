@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { validRange } from 'semver';
 import { snapshotPackageManifest } from '../builders/consumer-dependencies.js';
 import { assetPath } from '../utils/assets.js';
 import type { RuntimeBuildProgress } from './build-progress.js';
@@ -114,11 +115,27 @@ export async function buildManagedRuntime(options: { name: string; version: stri
   return runtime;
 }
 
-/** The Facet and Clicky UI ranges a project declares, as peers or dependencies. */
-export function projectRequirements(pkg: ProjectPackage): RuntimeRequirements | undefined {
+/**
+ * A range every one of `ranges` accepts. A semver range has no parentheses, so each range's `||`
+ * alternatives are distributed over the others: `(a || b)` and `c` become `a c || b c`.
+ */
+function intersectRanges(library: string, ranges: string[]): string {
+  const alternatives = ranges.map(range => {
+    if (!validRange(range)) throw new Error(`Invalid ${library} range "${range}"`);
+    return range.split('||').map(alternative => alternative.trim());
+  });
+  const combinations = alternatives.reduce<string[][]>((all, choices) => all.flatMap(prefix => choices.map(choice => [...prefix, choice])), [[]]);
+  return [...new Set(combinations.map(parts => [...new Set(parts)].join(' ')))].join(' || ');
+}
+
+/**
+ * The Facet and Clicky UI ranges a project declares, as peers or dependencies, plus the peer ranges its
+ * installed `dependencies` declare: the chain a render composes it with must satisfy all of them.
+ */
+export function projectRequirements(pkg: ProjectPackage, dependencies: Array<Pick<ProjectPackage, 'peerDependencies'>> = []): RuntimeRequirements | undefined {
   const entries = [facet, clicky].flatMap(name => {
-    const range = pkg.peerDependencies?.[name] ?? pkg.dependencies?.[name];
-    return range ? [[name, range] as const] : [];
+    const ranges = [pkg.peerDependencies?.[name] ?? pkg.dependencies?.[name], ...dependencies.map(dependency => dependency.peerDependencies?.[name])].filter(range => range !== undefined);
+    return ranges.length ? [[name, intersectRanges(name, ranges)] as const] : [];
   });
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
@@ -139,7 +156,8 @@ export async function buildProjectRuntime(options: { project: string; version?: 
   if (pkg.name === facet || pkg.name === clicky) throw new Error(`${project} is the ${pkg.name} checkout; publish its runtime with facet runtime publish ${project}`);
   const version = options.version ?? pkg.version;
   if (!version) throw new Error(`Missing version in ${join(project, 'package.json')}; pass --version`);
-  const selector = `${pkg.name}@${version}`;
+  const { name } = pkg;
+  const selector = `${name}@${version}`;
   progress.stage('prepare', `Preparing Facet runtime ${selector}`);
   progress.detail(`Project ${project}`);
   const chain = await resolveRuntimeChain({ cache });
@@ -152,12 +170,13 @@ export async function buildProjectRuntime(options: { project: string; version?: 
   }
   const inherited = { ...installedRuntimePayload().versions, ...base.graph.versions };
   const { manifest } = embeddedFacet();
-  const requires = projectRequirements(pkg);
+  // The project's own ranges up front; once its dependencies are installed, their peer ranges join them.
+  let requires = projectRequirements(pkg);
   const git = await readBuildGit(project);
   progress.detail('Loading the Facet compiler');
   const api = await import(pathToFileURL(await toolPath('@flanksource/page-runtime-build/dependencies')).href) as RuntimeCompiler;
   if (typeof api.discoverRuntimeExports !== 'function') throw new Error('The installed Facet compiler lacks layered runtime support; reinstall Facet');
-  const runtime = await publishNamedRuntime({ cache, name: pkg.name, version, git, requires, prepare: async root => {
+  const runtime = await publishNamedRuntime({ cache, name: pkg.name, version, git, requires: () => requires, prepare: async root => {
     const requested = { name: pkg.name, version, private: true, type: 'module', packageManager: manifest.packageManager, dependencies: { ...pkg.dependencies }, pnpm: pkg.pnpm, overrides: pkg.overrides, resolutions: pkg.resolutions };
     const install = unpackLayerManifest(requested, inherited, progress.detail);
     const extras = Object.keys(install.dependencies as Record<string, string>);
@@ -168,7 +187,9 @@ export async function buildProjectRuntime(options: { project: string; version?: 
       progress.stage('install', `Installing ${extras.length} project dependencies`);
       await installModules(root, { progress: progress.output, autoInstallPeers: false });
       rmSync(join(root, 'package-snapshots'), { recursive: true, force: true });
-      const layers = await buildProjectLayer({ root, api, progress, npmrc, extras, chainModules: base.nodeModules, inherited: { versions: inherited, browserPackages: chainPackages } });
+      requires = projectRequirements(pkg, extras.map(dependency => JSON.parse(readFileSync(join(root, 'node_modules', dependency, 'package.json'), 'utf8')) as ProjectPackage));
+      checkRequirements({ name, version, requires }, chain.links);
+      const layers = await buildProjectLayer({ root, api, progress, npmrc, extras, chainModules: base.nodeModules, project: { name, version }, inherited: { versions: inherited, browserPackages: chainPackages } });
       rmSync(join(root, '.runtime-pins'), { recursive: true, force: true });
       readPublishedGraph(extendRuntimeChain(chain, [{ directory: root, layers, libraries: [] }]).roots);
       progress.stage('publish', `Publishing ${selector}`);

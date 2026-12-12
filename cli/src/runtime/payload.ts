@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { isRuntimeBuildGit, type RuntimeBuildGit } from './build-git.js';
+import { takeLease } from '../utils/file-lease.js';
 import type { RuntimeEnvironment } from './environment.js';
 import { runtimePlatformName, type RuntimePlatform } from './platform.js';
+import { retainLease } from './retained-lease.js';
 
 export interface RuntimePayload {
   schema: 1;
@@ -40,6 +42,7 @@ export async function materializeRuntime(options: { payload: RuntimePayload; arc
   const { payload } = options;
   const root = join(options.cacheRoot, 'runtimes', payload.sha256);
   await extractVerifiedArchive({ archive: options.archive, sha256: payload.sha256, root, label: 'Installed runtime', verify: directory => verifyRuntime(directory, payload) });
+  retainLease(root);
   return { root, nodeModules: join(root, 'node_modules'), identity: payload.sha256 };
 }
 
@@ -68,6 +71,8 @@ async function extractArchive(options: { archive: string | (() => string); sha25
     if (stdout.split('\n').some(path => path.startsWith('/') || path.includes('\\') || path.split('/').includes('..'))) throw new Error(`${label} archive contains an invalid path`);
     const staging = `${root}.tmp-${randomUUID()}`;
     mkdirSync(staging, { recursive: true });
+    // Names this process as the extraction's owner so a prune elsewhere keeps it; once the directory is renamed to `root` the lease stays with it and lapses when this process exits.
+    takeLease(join(staging, '.leases'));
     try {
       await run('tar', ['-xzf', archive, '-C', staging]);
       verify(staging);

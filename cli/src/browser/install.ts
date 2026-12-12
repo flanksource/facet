@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
+import { withFileLock } from '../utils/file-lease.js';
 
 const run = promisify(execFile);
+const installLockTimeoutMs = 120_000;
 const endpoints = {
   channels: 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json',
   versions: 'https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json',
@@ -125,11 +127,27 @@ export async function installChrome(options: { version: string; cache?: string; 
     if (!existsSync(staged)) throw new Error(`The Chrome for Testing archive ${release.url} has no ${chromeExecutable(platform)}`);
     const { stdout } = await run(staged, ['--version']);
     if (!stdout.includes(release.version)) throw new Error(`${staged} reports ${stdout.trim()}, expected Chrome for Testing ${release.version}`);
-    const installed: InstalledChrome = { version: release.version, platform, executable, url: release.url, installedAt: new Date().toISOString() };
-    writeFileSync(join(staging, 'chrome.json'), JSON.stringify(installed, null, 2));
-    rmSync(destination, { recursive: true, force: true });
-    renameSync(staging, destination);
-    report?.(`Installed ${executable}`);
+    const manifest: InstalledChrome = { version: release.version, platform, executable, url: release.url, installedAt: new Date().toISOString() };
+    writeFileSync(join(staging, 'chrome.json'), JSON.stringify(manifest, null, 2));
+    const { published, installed } = await publishStagedInstall({ cache, version: release.version, staging });
+    report?.(published ? `Installed ${installed.executable}` : `Chrome for Testing ${release.version} was installed by another process; keeping it`);
     return installed;
   } finally { rmSync(staging, { recursive: true, force: true }); }
+}
+
+/**
+ * Moves an unpacked `staging` directory (with its `chrome.json`) to `<cache>/chrome/<version>` while holding
+ * that version's lock. A complete install another `facet install chrome` published first is kept; only an
+ * incomplete one is replaced.
+ */
+export async function publishStagedInstall(options: { cache: string; version: string; staging: string }): Promise<{ published: boolean; installed: InstalledChrome }> {
+  const { cache, version, staging } = options;
+  const destination = join(chromeRoot(cache), version);
+  return withFileLock(join(chromeRoot(cache), `.install-${version}.lock`), () => {
+    const existing = listInstalledChrome(cache).find(candidate => candidate.version === version);
+    if (existing) return { published: false, installed: existing };
+    rmSync(destination, { recursive: true, force: true });
+    renameSync(staging, destination);
+    return { published: true, installed: JSON.parse(readFileSync(join(destination, 'chrome.json'), 'utf8')) as InstalledChrome };
+  }, { timeoutMs: installLockTimeoutMs });
 }

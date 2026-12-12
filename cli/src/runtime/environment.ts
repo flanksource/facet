@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { dependencyManifest } from './dependencies.js';
+import { retainLease } from './retained-lease.js';
 
 export interface EnvironmentOptions {
   cacheRoot: string;
@@ -11,6 +12,8 @@ export interface EnvironmentOptions {
   npmrc: string;
   logger: Logger;
   install: (root: string) => Promise<string>;
+  /** Throws when the environment's packages do not suit the render chain; runs for every lookup, including cache hits, because environments are keyed on dependencies alone. */
+  checkPeers?: (root: string) => void;
   invalidate?: boolean;
 }
 
@@ -76,6 +79,8 @@ export async function ensureEnvironment(options: EnvironmentOptions): Promise<Ru
     } else {
       await installEnvironment({ ...options, manifest, identity, root, dependencies });
     }
+    retainLease(root);
+    options.checkPeers?.(root);
     if (options.invalidate) {
       const pending = `${pointer}.tmp-${randomUUID()}`;
       writeFileSync(pending, JSON.stringify({ generation: basename(root) }));

@@ -97,11 +97,8 @@ export async function prepareModules(
     if (!pinned && Object.keys(dependencies).length) {
       const environment = await ensureEnvironment({
         cacheRoot: sharedRuntimeCacheRoot(), manifest: extra, npmrc: readFileSync(join(facetRoot, '.npmrc'), 'utf8'), logger, invalidate: clearCache,
-        install: async root => {
-          const version = await installModules(root, { logger, autoInstallPeers: false });
-          checkProjectPeers(root, Object.keys(dependencies), inherited(chain));
-          return version;
-        },
+        install: root => installModules(root, { logger, autoInstallPeers: false }),
+        checkPeers: root => checkProjectPeers(root, Object.keys(dependencies), inherited(chain)),
       });
       chain = extendRuntimeChain(chain, [{ directory: environment.root, layers: emptyLayers, libraries: [] }]);
     }
