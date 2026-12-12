@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpat
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writePublishedRuntime, type PublishedRuntimeOptions } from '../../test/fixtures/published-runtime.js';
-import { activeRuntimeIdentity, loadRuntimeChain, resolveRuntimeChain, withRuntimeChain, type RuntimeChain } from './chain.js';
+import { activeRuntimeIdentity, loadRuntimeChain, registeredProjectRuntimes, resolveRuntimeChain, runtimeSelection, selectRuntimes, withRuntimeChain, type RuntimeChain } from './chain.js';
 import { setDefaultRuntime } from './default.js';
 import { clicky, facet } from './layers.js';
 import { publishNamedRuntime } from './named.js';
@@ -133,6 +133,75 @@ describe('resolveRuntimeChain', () => {
     const chain = await resolveChain();
 
     expect({ links: summary(chain), facet: chain.links[0]!.root }).toEqual({ links: ['facet@1.5.0 store', 'clicky-ui@1.0.0 bundled'], facet: newer.root });
+  });
+});
+
+describe('project runtimes', () => {
+  const kit = '@example/report-kit';
+  const publishProject = (options: { version: string; requires?: Record<string, string> }) => publishNamedRuntime({
+    cache, name: kit, version: options.version, requires: options.requires,
+    prepare: async root => writePublishedRuntime(root, {
+      libraries: [], tools: { [kit]: options.version },
+      catalog: { specifier: kit, package: kit, version: options.version, layer: 'project', code: `export const kit = ${JSON.stringify(options.version)};` },
+    }),
+  });
+  afterEach(() => selectRuntimes([], cache));
+
+  it('composes a project runtime above the libraries and below the tools, and serves its exports from its own root', async () => {
+    const project = await publishProject({ version: '1.0.0', requires: { [facet]: '^1.0.0' } });
+    const plain = await resolveChain();
+
+    const chain = await resolveRuntimeChain({ cache, bundled, projects: [kit] });
+    const loaded = loadRuntimeChain(chain, cache);
+
+    expect({
+      roots: chain.roots, label: chain.label, changed: chain.id !== plain.id,
+      kitVersion: loaded.graph.versions[kit], kitImport: loaded.graph.catalog.imports[kit],
+      kitModule: readlinkSync(join(loaded.nodeModules, kit)), facetModule: readlinkSync(join(loaded.nodeModules, facet)),
+    }).toEqual({
+      roots: [{ directory: realpathSync(bundled), libraries: [clicky, facet] }, { directory: project.root, libraries: [] }],
+      label: `facet@1.0.0 (bundled) + clicky-ui@1.0.0 (bundled) + ${kit}@1.0.0`, changed: true,
+      kitVersion: '1.0.0', kitImport: '@flanksource/facet-template-runtime@0.0.0/project/@example/report-kit.mjs',
+      kitModule: join(project.root, 'node_modules', kit), facetModule: join(realpathSync(bundled), 'node_modules', facet),
+    });
+  });
+
+  it('keeps a project runtime across a new facet build without rebuilding it', async () => {
+    const project = await publishProject({ version: '1.0.0', requires: { [facet]: '>=1.0.0' } });
+    const before = await resolveRuntimeChain({ cache, bundled, projects: [kit] });
+    await publish({ name: 'facet', version: '2.0.0', clickyRange: '^1.0.0' });
+
+    const after = await resolveRuntimeChain({ cache, bundled, projects: [kit] });
+
+    expect({ links: summary(after), project: after.projects.map(link => link.root), changed: after.id !== before.id })
+      .toEqual({ links: ['facet@2.0.0 store', 'clicky-ui@1.0.0 bundled'], project: [project.root], changed: true });
+  });
+
+  it('fails when the chain is outside the Facet range the project runtime was built for', async () => {
+    await publishProject({ version: '1.0.0', requires: { [facet]: '^2.0.0' } });
+
+    await expect(resolveRuntimeChain({ cache, bundled, projects: [kit] }))
+      .rejects.toThrow(`Runtime ${kit}@1.0.0 requires ${facet}@^2.0.0; the chain provides ${facet}@1.0.0`);
+  });
+
+  it('pins a library and adds a project runtime from --runtime selectors, including @latest', async () => {
+    const facetBuild = await publish({ name: 'facet', version: '0.9.0', clickyRange: '^1.0.0' });
+    await publishProject({ version: '1.0.0' });
+    const newest = await publishProject({ version: '1.1.0' });
+
+    await selectRuntimes(['facet@0.9.0', `${kit}@latest`], cache);
+    const chain = await resolveChain();
+
+    expect({ links: summary(chain), facet: chain.links[0]!.root, projects: chain.projects.map(link => link.root), selection: runtimeSelection()?.selectors })
+      .toEqual({ links: ['facet@0.9.0 selected', 'clicky-ui@1.0.0 bundled'], facet: facetBuild.root, projects: [newest.root], selection: ['facet@0.9.0', `${kit}@latest`] });
+  });
+
+  it('finds the newest registered project runtime that satisfies a template dependency range', async () => {
+    await publishProject({ version: '1.0.0' });
+    const compatible = await publishProject({ version: '1.4.0' });
+    await publishProject({ version: '2.0.0' });
+
+    expect(registeredProjectRuntimes({ [kit]: '^1.0.0', 'left-pad': '^1.0.0' }, cache)).toEqual([compatible.root]);
   });
 });
 

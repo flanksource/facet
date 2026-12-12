@@ -1,4 +1,5 @@
-import type { Browser, BrowserContext, Page } from 'puppeteer-core';
+import type { BrowserContext, Page } from 'puppeteer-core';
+import type { RenderBrowser } from '../browser/chrome.js';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef } from 'pdf-lib';
 import { setPreparedContent } from './browser-readiness.js';
 import {
@@ -10,7 +11,7 @@ import {
   type RenderMargins,
 } from './pdf-multipass.js';
 
-type PageProvider = Browser | BrowserContext;
+type PageProvider = RenderBrowser | BrowserContext;
 
 export interface TocPageMeasurement {
   id?: string;

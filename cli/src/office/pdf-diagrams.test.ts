@@ -3,7 +3,7 @@ import type { Browser } from 'puppeteer-core';
 import { readEmfPdf } from './emf/decode.js';
 import JSZip from 'jszip';
 import { PDFDocument, PDFName } from 'pdf-lib';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { generateOfficeBuffer } from './index.js';
 import sharp from 'sharp';
 import { officeText } from '../../test/office-xml.js';

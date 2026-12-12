@@ -14,7 +14,7 @@ import { mkdtemp } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { type Browser } from 'puppeteer';
-import { launchBrowser } from '../src/utils/pdf-generator.js';
+import { launchBrowser } from '../src/browser/chrome.js';
 import { fontScaleCss } from '../src/utils/font-size.js';
 import { ELEMENT_SCALE, TEXT_SCALE } from '../src/utils/type-scale.js';
 
@@ -134,6 +134,28 @@ describe('computed print typography', () => {
     // collapses to body size, and only this assertion notices.
     for (const [tag, step] of Object.entries(ELEMENT_SCALE)) {
       expect(points[tag], `${tag} font-size`).toBeCloseTo(step.pt, PT_PRECISION);
+    }
+  }, 120000);
+
+  it('sizes a heading against the text it sits in', async () => {
+    // Element sizes are em. In absolute points an h3 inside a 7pt card rendered
+    // at 12pt, larger than the section heading the card sat under.
+    const containerPt = 7;
+    const page = await browser.newPage();
+    try {
+      await page.emulateMediaType('print');
+      await page.setContent(html, { waitUntil: 'load' });
+      const heading = await page.evaluate((pt: number) => {
+        const box = document.createElement('div');
+        box.style.fontSize = `${pt}pt`;
+        const h3 = box.appendChild(document.createElement('h3'));
+        h3.textContent = 'Ag';
+        document.body.appendChild(box);
+        return parseFloat(getComputedStyle(h3).fontSize) * 72 / 96;
+      }, containerPt);
+      expect(heading).toBeCloseTo(containerPt * ELEMENT_SCALE.h3.pt / ELEMENT_SCALE.body.pt, PT_PRECISION);
+    } finally {
+      await page.close();
     }
   }, 120000);
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'puppeteer-core';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { EMBED_SELECTOR } from '../utils/embed.js';
 import { readOfficeDOM, type OfficeDOMOptions } from './dom.js';
 

@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import type { GenerateOptions } from '../types.js';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { acquireBrowser } from '../browser/pool.js';
 import { Logger } from '../utils/logger.js';
 import { RenderProfiler, RenderTimings } from '../utils/performance.js';
 import { generatePNGBuffer } from '../utils/png-generator.js';
@@ -20,7 +20,7 @@ export async function generatePNG(options: GenerateOptions): Promise<void> {
   await mkdir(outputDir, { recursive: true });
 
   logger.info('Capturing PNG...');
-  const browser = await launchBrowser();
+  const browser = await acquireBrowser({ logger });
   try {
     const png = await timings.measure('png-generation', () =>
       profiler.measure('chromium-and-png', () =>

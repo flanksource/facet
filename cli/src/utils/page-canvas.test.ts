@@ -5,7 +5,8 @@ import type { Browser } from 'puppeteer-core';
 import { PDFDocument } from 'pdf-lib';
 import Page from '../../../src/components/Page.js';
 import Document from '../../../src/components/Document.js';
-import { generatePDFBuffer, launchBrowser } from './pdf-generator.js';
+import { generatePDFBuffer } from './pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { generatePNGBuffer } from './png-generator.js';
 
 const rootRequire = createRequire(new URL('../../../package.json', import.meta.url));

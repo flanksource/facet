@@ -21,7 +21,7 @@ import { readRemarkFrontmatter } from '../utils/frontmatter.js';
 import type { RedactPolicy } from '../builders/remark-config.js';
 import { RenderTimings } from '../utils/performance.js';
 import { LowPriorityProcessError, runLowPriority, spawnLowPriority } from '../utils/subprocess-priority.js';
-import { selectedRuntime } from '../runtime/named.js';
+import { runtimeSelectionKey } from '../runtime/chain.js';
 import { readFile } from 'node:fs/promises';
 
 export interface ViteServerOptions {
@@ -51,8 +51,8 @@ async function prepareClientWorkspace(options: ViteServerOptions, mode: 'preview
   options.signal?.throwIfAborted();
   const { templatePath, data, consumerRoot = process.cwd(), logger } = options;
   const timings = options.timings ?? new RenderTimings();
-  const runtime = selectedRuntime();
-  const buildRoot = join(compilationWorkspace({ consumerRoot, templatePath, skipModules: options.skipModules, redact: options.redact, invalidate: options.clearCache, runtime: runtime && `${runtime.id}:${runtime.root}` }), 'live', randomUUID());
+  const runtime = runtimeSelectionKey();
+  const buildRoot = join(compilationWorkspace({ consumerRoot, templatePath, skipModules: options.skipModules, redact: options.redact, invalidate: options.clearCache, runtime }), 'live', randomUUID());
 
   try {
     const facetDir = new FacetDirectory({

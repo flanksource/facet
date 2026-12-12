@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'puppeteer-core';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
-import { generatePDFBuffer, launchBrowser } from './pdf-generator.js';
+import { generatePDFBuffer } from './pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 
 describe('multi-pass PDF internal links', () => {
   let browser: Browser;

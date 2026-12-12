@@ -6,8 +6,9 @@
  * captures the rendered DOM as self-contained static HTML or prints it to PDF.
  */
 
-import type { Browser, Page } from 'puppeteer-core';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import type { Page } from 'puppeteer-core';
+import type { RenderBrowser } from '../browser/chrome.js';
+import { acquireBrowser } from '../browser/pool.js';
 import { Logger } from '../utils/logger.js';
 import { renderMermaidInPage, waitForPageReady } from '../utils/browser-readiness.js';
 import {
@@ -59,7 +60,7 @@ async function waitForDiagrams(page: Page, logger: Logger): Promise<void> {
 }
 
 async function loadLivePage(
-  browser: Browser,
+  browser: RenderBrowser,
   url: string,
   logger: Logger,
   options: { png?: PNGOptions; layout?: BrowserLayout } = {},
@@ -158,7 +159,7 @@ export async function snapshotHTML(
   options: { png?: PNGOptions; layout?: BrowserLayout; signal?: AbortSignal } = {},
 ): Promise<string> {
   options.signal?.throwIfAborted();
-  const browser = await launchBrowser();
+  const browser = await acquireBrowser({ logger });
   let closing: Promise<void> | undefined;
   const close = () => closing ??= browser.close();
   const abort = () => { void close().catch(() => undefined); };

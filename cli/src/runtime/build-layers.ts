@@ -1,9 +1,9 @@
-import { join } from 'node:path';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { satisfies } from 'semver';
 import { installModules } from './install.js';
 import { prepareBrowserPackages, runtimeLibraryPeers } from './named-browser.js';
-import { buildLayer, clicky, facet, inheritModules, layersFile, snapshotTree, checkProjectPeers, type BrowserExports, type RuntimeCompiler, type RuntimeLayers } from './layers.js';
+import { buildLayer, clicky, facet, layersFile, checkProjectPeers, type BrowserExports, type RuntimeCompiler, type RuntimeLayers } from './layers.js';
 import type { RuntimeBuildProgress } from './build-progress.js';
 import { readPublishedGraph } from './published-graph.js';
 
@@ -18,8 +18,8 @@ function mergeMappings(base: Record<string, string>, additional: Record<string, 
   }
 }
 
-function mergeCatalog(layers: BrowserExports[], inherited?: RuntimeLayers): RuntimeLayers['browserCatalog'] {
-  const catalog: RuntimeLayers['browserCatalog'] = structuredClone(inherited?.browserCatalog ?? { imports: {}, scopes: {}, remaps: {}, integrity: {}, versions: {} });
+function mergeCatalog(layers: BrowserExports[]): RuntimeLayers['browserCatalog'] {
+  const catalog: RuntimeLayers['browserCatalog'] = { imports: {}, scopes: {}, remaps: {}, integrity: {}, versions: {} };
   for (const { fragment, versions } of layers) {
     for (const field of ['imports', 'remaps', 'integrity'] as const) mergeMappings(catalog[field], fragment[field]);
     for (const [scope, entries] of Object.entries(fragment.scopes)) {
@@ -84,22 +84,57 @@ export async function buildRuntimeBase(options: BuildOptions & { extras?: string
   return saveRuntimeLayers({ ...options, versions, supplemental, extras });
 }
 
-export async function extendRuntimeBase(options: BuildOptions & { baseRoot: string; base: RuntimeLayers; extras: string[] }): Promise<RuntimeLayers> {
-  const { root, api, progress, baseRoot, base, extras } = options;
-  snapshotTree(join(baseRoot, 'browser-packages'), join(root, 'browser-packages'));
-  inheritModules(baseRoot, root);
-  checkProjectPeers(root, extras, base.versions);
-  const versions = { ...base.versions };
-  progress.stage('browser', 'Assembling project dependency exports');
-  const supplemental = extras.length ? [await buildLayer({ root, api, name: 'project', discovered: api.discoverRuntimeExports({ root, packages: extras }), versions, progress })] : [];
-  return saveRuntimeLayers({ ...options, versions, supplemental, inherited: base });
+/**
+ * Links each package the chain provides into a project install for the duration of `run`, so the compiler
+ * resolves the project's peers (React, Facet, Clicky UI) from the chain instead of a copy of its own.
+ */
+async function withChainPeers<T>(options: { root: string; chainModules: string; run: () => Promise<T> }): Promise<T> {
+  const { root, chainModules, run } = options;
+  const modules = join(root, 'node_modules');
+  const linked: string[] = [];
+  for (const scope of readdirSync(chainModules).filter(name => !name.startsWith('.'))) {
+    for (const name of scope.startsWith('@') ? readdirSync(join(chainModules, scope)).map(child => `${scope}/${child}`) : [scope]) {
+      const target = join(modules, name);
+      if (existsSync(target)) continue;
+      mkdirSync(dirname(target), { recursive: true });
+      symlinkSync(realpathSync(join(chainModules, name)), target, 'junction');
+      linked.push(target);
+    }
+  }
+  try { return await run(); }
+  finally { for (const link of linked) rmSync(link); }
 }
 
-async function saveRuntimeLayers(options: BuildOptions & { versions: Record<string, string>; supplemental: BrowserExports[]; extras: string[]; inherited?: RuntimeLayers }): Promise<RuntimeLayers> {
-  const { root, versions, supplemental, inherited } = options;
-  const browserCatalog = mergeCatalog(supplemental, inherited);
+/**
+ * Builds the layer a project adds on top of a render chain: the browser exports and packages of its own
+ * dependencies, nothing the chain provides. `inherited` are the chain's versions and browser packages.
+ */
+export async function buildProjectLayer(options: BuildOptions & {
+  extras: string[]; chainModules: string;
+  inherited: { versions: Record<string, string>; browserPackages: RuntimeLayers['browserPackages'] };
+}): Promise<RuntimeLayers> {
+  const { root, api, progress, extras, inherited } = options;
+  checkProjectPeers(root, extras, inherited.versions);
+  const versions = { ...inherited.versions };
+  progress.stage('browser', 'Assembling project dependency exports');
+  return withChainPeers({ root, chainModules: options.chainModules, run: async () => {
+    const layer = await buildLayer({ root, api, name: 'project', discovered: api.discoverRuntimeExports({ root, packages: extras }), versions, progress });
+    const browserCatalog = mergeCatalog([layer]);
+    const prepared = await prepareBrowserPackages({ ...options, supplemental: [layer], inherited: inherited.browserPackages, extras: extras.filter(name => Object.hasOwn(browserCatalog.versions, name)) });
+    const browserPackages = Object.fromEntries(Object.entries(prepared).filter(([id]) => !Object.hasOwn(inherited.browserPackages, id)));
+    const own = Object.fromEntries(extras.map(name => [name, JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version as string]));
+    for (const [name, version] of Object.entries(versions)) if (!Object.hasOwn(inherited.versions, name)) own[name] = version;
+    const layers = { versions: own, browserCatalog, browserPackages };
+    writeFileSync(join(root, layersFile), JSON.stringify(layers, null, 2));
+    return layers;
+  } });
+}
+
+async function saveRuntimeLayers(options: BuildOptions & { versions: Record<string, string>; supplemental: BrowserExports[]; extras: string[] }): Promise<RuntimeLayers> {
+  const { root, versions, supplemental } = options;
+  const browserCatalog = mergeCatalog(supplemental);
   options.progress.stage('browser', 'Finalizing the browser import catalog');
-  const browserPackages = await prepareBrowserPackages({ ...options, inherited: inherited?.browserPackages, extras: options.extras.filter(name => Object.hasOwn(browserCatalog.versions, name)) });
+  const browserPackages = await prepareBrowserPackages({ ...options, extras: options.extras.filter(name => Object.hasOwn(browserCatalog.versions, name)) });
   const layers = { versions, browserCatalog, browserPackages };
   readPublishedGraph([{ directory: root, layers }]);
   writeFileSync(join(root, layersFile), JSON.stringify(layers, null, 2));

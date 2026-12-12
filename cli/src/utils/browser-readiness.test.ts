@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 
-import { launchBrowser } from './pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { setPreparedContent } from './browser-readiness.js';
 
 describe('setPreparedContent', () => {

@@ -4,7 +4,7 @@ import { PDFDocument, PDFName } from 'pdf-lib';
 import JSZip from 'jszip';
 import sharp from 'sharp';
 import { readEmfPdf } from '../emf/decode.js';
-import { launchBrowser } from '../../utils/pdf-generator.js';
+import { launchBrowser } from '../../browser/chrome.js';
 import { renderElementPdf } from '../../utils/pdf-overlay.js';
 import { EMBED_SELECTOR } from '../../utils/embed.js';
 import { readOfficeDOM, type OfficeDOMOptions } from '../dom.js';

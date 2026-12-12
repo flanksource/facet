@@ -1,4 +1,5 @@
-import type { Browser, BoundingBox, ElementHandle, Page } from 'puppeteer-core';
+import type { BoundingBox, ElementHandle, Page } from 'puppeteer-core';
+import type { RenderBrowser } from '../browser/chrome.js';
 
 import type { PNGOptions, PNGViewport } from '../types.js';
 import { setPreparedContent } from './browser-readiness.js';
@@ -149,7 +150,7 @@ async function autocropClip(
 }
 
 export async function generatePNGBuffer(
-  browser: Browser,
+  browser: RenderBrowser,
   html: string,
   rawOptions: PNGOptions = {},
 ): Promise<Buffer> {

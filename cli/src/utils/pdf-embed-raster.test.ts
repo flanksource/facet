@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'puppeteer-core';
 import sharp from 'sharp';
-import { launchBrowser } from './pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { rasterizeEmbeds } from './pdf-embed-raster.js';
 
 const WIDTH = 200;

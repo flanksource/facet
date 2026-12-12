@@ -23,12 +23,10 @@ import { installedRuntimePayload } from '../runtime/installed.js';
 import { compilationWorkspace, sharedRuntimeCacheRoot } from '../runtime/workspace.js';
 import { spawnLowPriority } from '../utils/subprocess-priority.js';
 import { AbortLock } from '../utils/abort-lock.js';
-import { loadPublishedRuntime } from '../runtime/compilation.js';
 import { assetPath } from '../utils/assets.js';
 import { readRuntimeSourceLinks } from '../runtime/link-build.js';
-import { selectedRuntime } from '../runtime/named.js';
-import { checkProjectPeers, inheritModules, unpackLayerManifest } from '../runtime/layers.js';
-import { loadRuntimeChain, resolveRuntimeChain } from '../runtime/chain.js';
+import { checkProjectPeers, unpackLayerManifest, type RuntimeLayers } from '../runtime/layers.js';
+import { extendRuntimeChain, loadRuntimeChain, registeredProjectRuntimes, resolveRuntimeChain, runtimeSelection, runtimeSelectionKey, type RuntimeChain } from '../runtime/chain.js';
 
 const warned = new Set<string>();
 function warnOnce(logger: Logger, notice: string): void {
@@ -78,41 +76,48 @@ export async function prepareModules(
 ): Promise<void> {
   const facetRoot = facetDir.getFacetRoot();
   try {
-    const selected = selectedRuntime();
-    if (selected) {
-      const compiled = loadPublishedRuntime(selected.root, `${selected.name}@${selected.version}`);
-      copyFileSync(join(selected.root, 'package.json'), join(facetRoot, 'package.json'));
-      linkRuntime(facetRoot, { ...compiled, sourceLinks: linkSources && selected.links ? readRuntimeSourceLinks(selected.links) : undefined });
-      return;
-    }
-    // One path: the published runtime chain (cache defaults, linked or installed, else the bundled runtime). Local
-    // Facet and Clicky UI sources reach it as linked runtimes (`facet runtime default <checkout> --link`).
+    // One path: the published runtime chain (`--runtime` selections, cache defaults, else the bundled runtime),
+    // with the project runtimes and dependency environment a template needs composed on top. Local Facet and
+    // Clicky UI sources reach it as linked runtimes (`facet runtime default <checkout> --link`).
+    const selection = runtimeSelection();
+    const pinned = !!selection || skipModules;
+    if (selection) writeFileSync(join(facetRoot, 'package.json'), JSON.stringify({ name: 'facet-render', private: true, type: 'module' }));
     const manifest = JSON.parse(readFileSync(join(facetRoot, 'package.json'), 'utf8')) as Record<string, unknown>;
-    const chain = await resolveRuntimeChain();
+    const inherited = (chain: RuntimeChain) => ({ ...installedRuntimePayload().versions, ...loadRuntimeChain(chain).graph.versions });
+    let chain = await resolveRuntimeChain();
+    if (!pinned) {
+      const requested = unpackLayerManifest(manifest, inherited(chain)).dependencies as Record<string, string>;
+      const projects = registeredProjectRuntimes(requested);
+      if (projects.length) chain = await resolveRuntimeChain({ projects });
+    }
     for (const notice of chain.notices) warnOnce(logger, notice);
     logger.debug(`Rendering with ${chain.label}`);
-    const base = loadRuntimeChain(chain);
-    const extra = unpackLayerManifest(manifest, { ...installedRuntimePayload().versions, ...base.graph.versions }, line => logger.debug(line));
-    const compiled = { ...base, pinned: skipModules ? chain.label : undefined, compiledCache: join(sharedRuntimeCacheRoot(), 'compiled') };
-    if (skipModules || !Object.keys(extra.dependencies as object).length) {
-      linkRuntime(facetRoot, compiled);
-      return;
+    const extra = unpackLayerManifest(manifest, inherited(chain), line => logger.debug(line));
+    const dependencies = extra.dependencies as Record<string, string>;
+    if (!pinned && Object.keys(dependencies).length) {
+      const environment = await ensureEnvironment({
+        cacheRoot: sharedRuntimeCacheRoot(), manifest: extra, npmrc: readFileSync(join(facetRoot, '.npmrc'), 'utf8'), logger, invalidate: clearCache,
+        install: async root => {
+          const version = await installModules(root, { logger, autoInstallPeers: false });
+          checkProjectPeers(root, Object.keys(dependencies), inherited(chain));
+          return version;
+        },
+      });
+      chain = extendRuntimeChain(chain, [{ directory: environment.root, layers: emptyLayers, libraries: [] }]);
     }
-    const extension = await ensureEnvironment({
-      cacheRoot: sharedRuntimeCacheRoot(), manifest: extra, npmrc: readFileSync(join(facetRoot, '.npmrc'), 'utf8'), logger,
-      baseIdentity: chain.id, invalidate: clearCache,
-      install: async root => {
-        const version = await installModules(root, { logger, nodeLinker: 'isolated' });
-        checkProjectPeers(root, Object.keys(extra.dependencies as object), base.graph.versions);
-        inheritModules(base.root, root);
-        return version;
-      },
+    const base = loadRuntimeChain(chain);
+    const links = linkSources ? chain.links.flatMap(link => link.runtime?.links ?? []) : [];
+    linkRuntime(facetRoot, {
+      ...base, pinned: selection ? selection.selectors.join(' + ') : skipModules ? chain.label : undefined, compiledCache: join(sharedRuntimeCacheRoot(), 'compiled'),
+      sourceLinks: links.length ? readRuntimeSourceLinks(links) : undefined,
     });
-    linkRuntime(facetRoot, { ...compiled, ...extension });
   } finally { rmSync(join(facetRoot, '.npmrc'), { force: true }); }
 }
 
-function linkRuntime(facetRoot: string, runtime: { nodeModules: string; stylesPath: string; sourceLinks?: ReturnType<typeof readRuntimeSourceLinks> }): void {
+/** A dependency environment adds packages for the bundler only; it publishes nothing to the browser graph. */
+const emptyLayers: RuntimeLayers = { versions: {}, browserPackages: {}, browserCatalog: { versions: {}, imports: {}, scopes: {}, remaps: {}, integrity: {} } };
+
+function linkRuntime(facetRoot: string, runtime: ReturnType<typeof loadRuntimeChain> & { pinned?: string; sourceLinks?: ReturnType<typeof readRuntimeSourceLinks> }): void {
   writeFileSync(join(facetRoot, 'runtime.json'), JSON.stringify(runtime));
   copyFileSync(assetPath('facet-runtime.mjs'), join(facetRoot, 'facet-runtime.mjs'));
   const modules = join(facetRoot, 'node_modules');
@@ -266,14 +271,14 @@ async function buildTemplateUnlocked(options: BuildOptions): Promise<BuildResult
   const { templatePath, data, consumerRoot = process.cwd(), logger } = options;
   const profiler = new RenderProfiler('template-build', logger);
   const timings = options.timings ?? new RenderTimings();
-  const runtime = selectedRuntime();
+  const runtime = runtimeSelectionKey();
 
   logger.debug(`Building template: ${templatePath}`);
 
   // Setup .facet/ directory
   const facetDir = new FacetDirectory({
     consumerRoot,
-    buildRoot: compilationWorkspace({ consumerRoot, templatePath, skipModules: options.skipModules, redact: options.redact, invalidate: options.clearCache, runtime: runtime && `${runtime.id}:${runtime.root}` }),
+    buildRoot: compilationWorkspace({ consumerRoot, templatePath, skipModules: options.skipModules, redact: options.redact, invalidate: options.clearCache, runtime }),
     templateFile: templatePath,
     logger,
     remarkConfig: readRemarkFrontmatter(resolve(consumerRoot, templatePath)),

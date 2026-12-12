@@ -6,20 +6,21 @@
  * onto content pages using pdf-lib, avoiding position:fixed bleed issues.
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { readFileSync, writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { PDFDocument } from 'pdf-lib';
 import { injectDebugAnnotations, injectTypographyAnnotations, extractTypographyInfo, type FontCombo } from './debug-annotations.js';
 import { VERSION, BUILD_DATE, GIT_COMMIT } from '../version-generated.js';
-import puppeteer, { type Browser, type BrowserContext, type Page, type LaunchOptions } from 'puppeteer-core';
+import type { BrowserContext, Page } from 'puppeteer-core';
+import type { RenderBrowser } from '../browser/chrome.js';
+import { acquireBrowser } from '../browser/pool.js';
 
-type PageProvider = Browser | BrowserContext;
+type PageProvider = RenderBrowser | BrowserContext;
 import { Logger } from './logger.js';
 import { setPreparedContent } from './browser-readiness.js';
 import { injectFontScale } from './font-size.js';
 import { ELEMENT_SCALE } from './type-scale.js';
-import { applySpawnedProcessPriority, buildLowPriorityCommand } from './subprocess-priority.js';
 import { resolveAutomaticTableOfContents, type TocPageRenderSpec } from './toc-pagination.js';
 import { prepareInternalLinks, restoreInternalLinks } from './pdf-internal-links.js';
 import { resolveEmbed, type EmbedFormat, type EmbedSize } from './embed.js';
@@ -71,51 +72,6 @@ import {
   type PageType,
   type OverlayPdfs,
 } from './pdf-multipass.js';
-
-const SYSTEM_CHROME_PATHS: Record<string, string[]> = {
-  darwin: [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  ],
-  linux: [
-    '/usr/bin/google-chrome',
-    '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/chromium',
-    '/snap/bin/chromium',
-  ],
-  win32: [
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-  ],
-};
-
-export function resolveChromePath(): string | undefined {
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) return process.env.PUPPETEER_EXECUTABLE_PATH;
-  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
-  return (SYSTEM_CHROME_PATHS[process.platform] ?? []).find(existsSync);
-}
-
-export async function buildBrowserLaunchOptions(options: {
-  chromePath: string;
-  platform?: NodeJS.Platform;
-  sandbox?: boolean;
-}): Promise<LaunchOptions> {
-  const chromeArgs = await puppeteer.defaultArgs({
-    headless: true,
-    args: options.sandbox ? [] : ['--no-sandbox', '--disable-setuid-sandbox'],
-  });
-  const command = buildLowPriorityCommand({
-    command: options.chromePath,
-    args: chromeArgs,
-    platform: options.platform,
-  });
-  return {
-    executablePath: command.command,
-    ignoreDefaultArgs: true,
-    args: command.args,
-  };
-}
 
 async function loadAndPrepare(browser: PageProvider, html: string, widthMm?: number): Promise<Page> {
   const page = await browser.newPage();
@@ -515,7 +471,7 @@ export interface BufferPDFOptions {
 
 /** The single browser-backed PDF pipeline used by CLI, batch, and server APIs. */
 async function renderPDF(
-  browser: Browser,
+  browser: RenderBrowser,
   inputHtml: string,
   options: BufferPDFOptions = {},
 ): Promise<Buffer> {
@@ -568,9 +524,7 @@ async function renderPDF(
 
 export async function generatePDFFromHTML(options: PDFOptions): Promise<void> {
   const log = options.logger ?? new Logger(false);
-  const chromePath = resolveChromePath();
-  log.debug(`Using browser: ${chromePath ?? 'Puppeteer bundled Chromium'}`);
-  const browser = await launchBrowser();
+  const browser = await acquireBrowser({ logger: log });
   try {
     const result = await renderPDF(browser, options.html, {
       landscape: options.landscape,
@@ -588,25 +542,12 @@ export async function generatePDFFromHTML(options: PDFOptions): Promise<void> {
     log.debug(`PDF saved to: ${options.outputPath}`);
   } finally {
     await browser.close();
-    log.debug('Browser closed');
+    log.debug('Browser released');
   }
-}
-
-export async function launchBrowser(options: { sandbox?: boolean } = {}): Promise<Browser> {
-  const chromePath = resolveChromePath();
-  if (!chromePath) {
-    throw new Error('Chrome/Chromium executable not found; set PUPPETEER_EXECUTABLE_PATH or CHROME_PATH');
-  }
-  const browser = await puppeteer.launch(await buildBrowserLaunchOptions({ chromePath, ...options }));
-  const process = browser.process();
-  if (process?.pid !== undefined) {
-    applySpawnedProcessPriority({ pid: process.pid, kill: () => process.kill() });
-  }
-  return browser;
 }
 
 export async function generatePDFWithBrowser(
-  browser: Browser,
+  browser: RenderBrowser,
   html: string,
   outputPath: string,
   logger?: Logger,
@@ -625,7 +566,7 @@ export async function generatePDFWithBrowser(
 }
 
 export function generatePDFBuffer(
-  browser: Browser,
+  browser: RenderBrowser,
   html: string,
   options?: BufferPDFOptions,
 ): Promise<Buffer> {

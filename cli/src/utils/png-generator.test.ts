@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser } from 'puppeteer-core';
 
-import { launchBrowser } from './pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { generatePNGBuffer, normalizePNGOptions, resolveCaptureScale } from './png-generator.js';
 
 const TARGET_WIDTH = 320;

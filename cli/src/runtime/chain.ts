@@ -7,7 +7,7 @@ import { RUNTIME_CONTRACT } from './contract.js';
 import { openDefaultRuntime, readDefaultRuntime, runtimeLibraryPackages, type RuntimeLibraryName } from './default.js';
 import { installedRuntime } from './installed.js';
 import { clicky, facet, readRuntimeLayers } from './layers.js';
-import { listNamedRuntimes, openNamedRuntime, selectedRuntime, type NamedRuntime } from './named.js';
+import { listNamedRuntimes, openNamedRuntime, type NamedRuntime } from './named.js';
 import { linkRuntimeModules, readPublishedGraph, type RuntimeRoot } from './published-graph.js';
 import { sharedRuntimeCacheRoot } from './workspace.js';
 import { runtimeStylesPath } from './compilation.js';
@@ -16,10 +16,26 @@ export interface ChainLink {
   library: RuntimeLibraryName;
   version: string;
   root: string;
-  source: 'default' | 'store' | 'bundled';
+  source: 'selected' | 'default' | 'store' | 'bundled';
   mode?: 'install' | 'link';
   /** The named runtime, absent for the bundled one. */
   runtime?: NamedRuntime;
+}
+
+/** A project runtime composed on top of the libraries: it provides only packages the chain does not. */
+export interface ProjectLink {
+  name: string;
+  version: string;
+  root: string;
+  runtime: NamedRuntime;
+}
+
+/** What `--runtime` chose: the build that provides each pinned library, and the project runtimes to add. */
+export interface RuntimeSelection {
+  libraries: Partial<Record<RuntimeLibraryName, string>>;
+  projects: string[];
+  /** The selectors as given, for messages. */
+  selectors: string[];
 }
 
 export interface RuntimeChain {
@@ -27,6 +43,8 @@ export interface RuntimeChain {
   id: string;
   /** Facet first, then Clicky UI. */
   links: [ChainLink, ChainLink];
+  /** Project runtimes, in the order they were added. */
+  projects: ProjectLink[];
   /** Base first, as `readPublishedGraph` composes them; the bundled runtime always takes part, for tools. */
   roots: RuntimeRoot[];
   /** The runtime the CLI resolves its tools from: always the bundled one. */
@@ -67,8 +85,15 @@ const unmet = (library: RuntimeLibraryName, version: string, requirement?: Requi
  * requirement; otherwise the highest version among the shared store's compatible builds and the bundled
  * runtime (the bundled one winning a tie).
  */
-async function pickLibrary(options: { library: RuntimeLibraryName; requirement?: Requirement; cache: string; bundled: string; notices: string[] }): Promise<ChainLink> {
-  const { library, requirement, cache, bundled, notices } = options;
+async function pickLibrary(options: { library: RuntimeLibraryName; requirement?: Requirement; cache: string; bundled: string; notices: string[]; selected?: string }): Promise<ChainLink> {
+  const { library, requirement, cache, bundled, notices, selected } = options;
+  if (selected) {
+    const runtime = retain(await openNamedRuntime({ cache, selector: selected }));
+    const version = providedVersion(runtime, library);
+    const problem = unmet(library, version, requirement);
+    if (problem) throw new Error(`Selected runtime ${runtime.name}@${runtime.version}: ${problem}`);
+    return { library, version, root: runtime.root, source: 'selected', runtime };
+  }
   const pointer = readDefaultRuntime(library, cache);
   if (pointer) {
     try {
@@ -112,36 +137,123 @@ function clickyRequirement(link: ChainLink): Requirement | undefined {
   return range ? { range, by: `${facet} ${link.version}` } : undefined;
 }
 
-/** Resolves which runtime provides Facet and which provides Clicky UI for this render. */
-export async function resolveRuntimeChain(options?: { cache?: string; bundled?: string }): Promise<RuntimeChain> {
+let selection: RuntimeSelection | undefined;
+
+/** The `--runtime` selection of this process, if any; a selected render uses only the runtimes' packages. */
+export function runtimeSelection(): RuntimeSelection | undefined { return selection; }
+
+/**
+ * Records `--runtime` selectors. A runtime that provides Facet or Clicky UI pins each library it provides;
+ * any other runtime is a project runtime added on top of the chain.
+ */
+export async function selectRuntimes(selectors: string[], cache = sharedRuntimeCacheRoot()): Promise<RuntimeSelection> {
+  const chosen: RuntimeSelection = { libraries: {}, projects: [], selectors };
+  for (const selector of selectors) {
+    const runtime = retain(await openNamedRuntime({ cache, selector }));
+    const versions = readRuntimeLayers(runtime.root)?.versions;
+    if (!versions) throw new Error(`Runtime ${selector} at ${runtime.root} has no runtime-layers.json; rebuild it`);
+    const provided = (Object.keys(runtimeLibraryPackages) as RuntimeLibraryName[]).filter(library => Object.hasOwn(versions, runtimeLibraryPackages[library]));
+    for (const library of provided) {
+      if (chosen.libraries[library]) throw new Error(`--runtime ${selector} and an earlier --runtime both provide ${runtimeLibraryPackages[library]}; select one`);
+      chosen.libraries[library] = runtime.root;
+    }
+    if (!provided.length) chosen.projects.push(runtime.root);
+  }
+  selection = selectors.length ? chosen : undefined;
+  return chosen;
+}
+
+/** Identifies the `--runtime` selection by the builds it resolved to, for keying compilation workspaces. */
+export function runtimeSelectionKey(): string | undefined {
+  return selection && JSON.stringify({ libraries: selection.libraries, projects: selection.projects });
+}
+
+/** Fails when the chain's Facet or Clicky UI is outside a project runtime's declared ranges. */
+export function checkRequirements(project: Pick<NamedRuntime, 'name' | 'version' | 'requires'>, links: ChainLink[]): void {
+  for (const [name, range] of Object.entries(project.requires ?? {})) {
+    const link = links.find(candidate => runtimeLibraryPackages[candidate.library] === name);
+    if (!link) throw new Error(`Runtime ${project.name}@${project.version} requires ${name}@${range}, which no runtime in the chain provides`);
+    if (!satisfies(link.version, range, { includePrerelease: true })) {
+      throw new Error(`Runtime ${project.name}@${project.version} requires ${name}@${range}; the chain provides ${name}@${link.version} (${link.root}). Select a compatible runtime with --runtime or rebuild ${project.name}`);
+    }
+  }
+}
+
+async function openProject(selector: string, cache: string, links: ChainLink[]): Promise<ProjectLink> {
+  const runtime = retain(await openNamedRuntime({ cache, selector }));
+  const versions = readRuntimeLayers(runtime.root)?.versions ?? {};
+  const library = Object.values(runtimeLibraryPackages).find(name => Object.hasOwn(versions, name));
+  if (library) throw new Error(`Runtime ${runtime.name}@${runtime.version} provides ${library}; it cannot be added as a project runtime`);
+  checkRequirements(runtime, links);
+  return { name: runtime.name, version: runtime.version, root: runtime.root, runtime };
+}
+
+/**
+ * Resolves which runtime provides Facet and which provides Clicky UI for this render, and composes the
+ * project runtimes (the `--runtime` selection's and `projects`) on top of them.
+ */
+export async function resolveRuntimeChain(options?: { cache?: string; bundled?: string; projects?: string[] }): Promise<RuntimeChain> {
   const pinned = renderChain.getStore();
   if (pinned && !options) return pinned;
   const cache = options?.cache ?? sharedRuntimeCacheRoot();
   const bundled = realpathSync(options?.bundled ?? (await installedRuntime()).root);
   const notices: string[] = [];
-  const facetLink = await pickLibrary({ library: 'facet', cache, bundled, notices });
-  const clickyLink = await pickLibrary({ library: 'clicky-ui', requirement: clickyRequirement(facetLink), cache, bundled, notices });
+  const facetLink = await pickLibrary({ library: 'facet', cache, bundled, notices, selected: selection?.libraries.facet });
+  const clickyLink = await pickLibrary({ library: 'clicky-ui', requirement: clickyRequirement(facetLink), cache, bundled, notices, selected: selection?.libraries['clicky-ui'] });
+  const links: RuntimeChain['links'] = [facetLink, clickyLink];
   const roots: RuntimeRoot[] = [];
   for (const link of [clickyLink, facetLink]) {
     const existing = roots.find(root => root.directory === link.root);
     if (existing) existing.libraries = [...existing.libraries!, runtimeLibraryPackages[link.library]];
     else roots.push({ directory: link.root, libraries: [runtimeLibraryPackages[link.library]] });
   }
+  const projects: ProjectLink[] = [];
+  for (const selector of [...selection?.projects ?? [], ...options?.projects ?? []]) {
+    const project = await openProject(selector, cache, links);
+    if (!projects.some(existing => existing.root === project.root)) projects.push(project);
+  }
+  roots.push(...projects.map(project => ({ directory: project.root, libraries: [] })));
   if (!roots.some(root => root.directory === bundled)) roots.push({ directory: bundled, libraries: [] });
-  const links: RuntimeChain['links'] = [facetLink, clickyLink];
   const id = createHash('sha256').update(JSON.stringify({ contract: RUNTIME_CONTRACT, roots, tools: bundled })).digest('hex');
-  const label = links.map(link => `${link.library}@${link.version} (${link.source === 'default' ? `cache default, ${link.mode === 'link' ? 'linked' : 'installed'}` : link.source === 'store' ? 'cache' : 'bundled'})`).join(' + ');
-  return { id, links, roots, tools: bundled, notices, label };
+  const label = [
+    ...links.map(link => `${link.library}@${link.version} (${link.source === 'default' ? `cache default, ${link.mode === 'link' ? 'linked' : 'installed'}` : link.source === 'store' ? 'cache' : link.source})`),
+    ...projects.map(project => `${project.name}@${project.version}`),
+  ].join(' + ');
+  return { id, links, projects, roots, tools: bundled, notices, label };
 }
 
-/** Identifies the runtimes a render uses: the `--runtime` selection, or the resolved chain. */
+/**
+ * Registered project runtimes that a template's dependencies name: for each dependency, the newest build
+ * of a runtime with that package name whose version satisfies the requested range.
+ */
+export function registeredProjectRuntimes(dependencies: Record<string, string>, cache = sharedRuntimeCacheRoot()): string[] {
+  const builds = listNamedRuntimes(cache, () => undefined);
+  return Object.entries(dependencies).flatMap(([name, range]) => {
+    const match = builds.filter(build => build.name === name && valid(build.version) && satisfies(build.version, range, { includePrerelease: true }))
+      .sort((a, b) => compare(b.version, a.version))[0];
+    return match ? [match.root] : [];
+  });
+}
+
+/**
+ * The chain with `extra` layers composed above its libraries and projects, below the tools-only bundled
+ * runtime; the id changes with them, so the composed graph is cached per combination.
+ */
+export function extendRuntimeChain(chain: RuntimeChain, extra: RuntimeRoot[]): RuntimeChain {
+  const tools = chain.roots.findIndex(root => root.directory === chain.tools && !root.libraries?.length);
+  const at = tools === -1 ? chain.roots.length : tools;
+  const roots = [...chain.roots.slice(0, at), ...extra, ...chain.roots.slice(at)];
+  const id = createHash('sha256').update(JSON.stringify({ contract: RUNTIME_CONTRACT, roots: roots.map(({ directory, libraries }) => ({ directory, libraries })), tools: chain.tools })).digest('hex');
+  return { ...chain, id, roots };
+}
+
+/** Identifies the runtimes a render uses. */
 export async function activeRuntimeIdentity(): Promise<string> {
-  const selected = selectedRuntime();
-  return selected ? selected.root : (await resolveRuntimeChain()).id;
+  return (await resolveRuntimeChain()).id;
 }
 
 export async function withRuntimeChain<T>(render: () => Promise<T>): Promise<T> {
-  if (selectedRuntime() || renderChain.getStore()) return render();
+  if (renderChain.getStore()) return render();
   return renderChain.run(await resolveRuntimeChain(), render);
 }
 

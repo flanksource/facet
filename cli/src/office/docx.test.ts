@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import { XMLParser } from 'fast-xml-parser';
 import { PDFDocument } from 'pdf-lib';
 import { readEmfPdf } from './emf/decode.js';
-import { launchBrowser } from '../utils/pdf-generator.js';
+import { launchBrowser } from '../browser/chrome.js';
 import { generateOfficeBuffer } from './index.js';
 import { officeText } from '../../test/office-xml.js';
 

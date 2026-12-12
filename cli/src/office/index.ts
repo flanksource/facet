@@ -1,4 +1,4 @@
-import type { Browser } from 'puppeteer-core';
+import type { RenderBrowser } from '../browser/chrome.js';
 import { performance } from 'node:perf_hooks';
 import { Logger } from '../utils/logger.js';
 import { setPreparedContent } from '../utils/browser-readiness.js';
@@ -16,7 +16,7 @@ import { logVisual } from './logging.js';
 import { presentationSize } from './powerpoint/size.js';
 
 export async function generateOfficeBuffer(options: {
-  browser: Browser;
+  browser: RenderBrowser;
   html: string;
   format: 'docx' | 'pptx';
   fontSize?: number;
