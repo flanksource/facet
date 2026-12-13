@@ -81,7 +81,7 @@ export function unpublishSocket(socket: string): void {
   rmSync(socket, { force: true });
 }
 
-/** Calls `onIdle` once no request has been in flight for `timeoutMs`; 0 disables it. */
+/** Calls `onIdle` once no request has been in flight for `timeoutMs`; 0 disables it. Idle time counts from `start()`, once the socket is listening, so a stop cannot precede the bind. */
 export function idleTracker(timeoutMs: number, onIdle: () => void) {
   let inFlight = 0;
   let lastActivity = Date.now();
@@ -89,8 +89,8 @@ export function idleTracker(timeoutMs: number, onIdle: () => void) {
   const arm = () => {
     if (timeoutMs > 0 && inFlight === 0) timer = setTimeout(onIdle, timeoutMs);
   };
-  arm();
   return {
+    start() { lastActivity = Date.now(); arm(); },
     begin() { inFlight++; clearTimeout(timer); },
     end() { inFlight--; lastActivity = Date.now(); arm(); },
     stats: () => ({ inFlight, idleMs: inFlight ? 0 : Date.now() - lastActivity, idleTimeoutMs: timeoutMs }),
