@@ -273,11 +273,20 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
   });
   httpServer.requestTimeout = 120_000;
 
+  // stop() may run while startup is still probing or binding; a listener bound after it must be closed here, since stop() already closed (or skipped) the server.
+  const abortIfStopping = async () => {
+    if (!stopping) return;
+    if (httpServer.listening) await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));
+    throw new Error('Server was stopped during startup');
+  };
+
   let port = 0;
   try {
     if (config.socket) {
       await prepareSocket(config.socket);
+      await abortIfStopping();
       await listenOnSocket(httpServer, config.socket);
+      await abortIfStopping();
       publishSocket(config.socket);
       idle.start();
     } else {
@@ -290,6 +299,7 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
           resolveListen(typeof addr === 'object' && addr ? addr.port : config.port);
         });
       });
+      await abortIfStopping();
     }
   } catch (error) {
     await stop();
