@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processAlive } from '../utils/file-lease.js';
 import { Logger } from '../utils/logger.js';
 import { requireChromePath } from './chrome.js';
-import { acquireBrowser, browsersRoot, listBrowserInstances, stopBrowserInstances, type BrowserInstance } from './pool.js';
+import { acquireBrowser, browsersRoot, inspectBrowserInstances, listBrowserInstances, stopBrowserInstances, type BrowserInstance } from './pool.js';
 
 // Pass-through wrappers so a test can make one scan read fail the way a concurrent removal would.
 vi.mock('node:fs', async importOriginal => {
@@ -65,6 +65,15 @@ async function startSilentEndpoint(): Promise<string> {
 }
 
 const refusedEndpoint = 'ws://127.0.0.1:1/devtools/browser/refused';
+
+/** A local port nothing listens on; fetch rejects port 1 as unsafe before connecting, so health probes need a real one. */
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening));
+  const { port } = server.address() as AddressInfo;
+  await new Promise(closed => server.close(closed));
+  return port;
+}
 
 /** The directory of a pooled instance that a previous facet process left behind, with its profile. */
 function plantInstanceDirectory(pool = join(browsersRoot(cache), 'planted')): string {
@@ -377,5 +386,43 @@ describe('listBrowserInstances', () => {
     vi.mocked(readFileSync).mockImplementationOnce(() => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); });
 
     expect(() => listBrowserInstances(cache)).toThrow(/EACCES/);
+  });
+});
+
+describe('inspectBrowserInstances', () => {
+  it('reports a released instance as healthy, with its browser version and open pages', async () => {
+    await (await acquireBrowser({ cache })).close();
+    const [pid] = pids();
+
+    const [health] = await inspectBrowserInstances({ cache });
+
+    expect({ pid: health?.instance.pid, leases: health?.instance.leases, version: health?.version, pages: typeof health?.pages, expired: health?.expired, problems: health?.problems })
+      .toEqual({ pid, leases: 0, version: expect.stringMatching(/^(?:Headless)?Chrome\/\d/), pages: 'number', expired: false, problems: [] });
+  });
+
+  it('reports an exited Chrome whose DevTools socket refuses connections', async () => {
+    const port = await closedPort();
+    plantInstance({ pid: deadPid(), wsEndpoint: `ws://127.0.0.1:${port}/devtools/browser/gone` });
+
+    const [health] = await inspectBrowserInstances({ cache });
+
+    expect(health?.problems).toEqual(['process has exited', `DevTools socket 127.0.0.1:${port} is not answering (ECONNREFUSED)`]);
+  });
+
+  it('reports a pid reused by another process and a DevTools socket that never answers', async () => {
+    const wsEndpoint = await startSilentEndpoint();
+    plantInstance({ pid: await startProcess(), wsEndpoint });
+
+    const [health] = await inspectBrowserInstances({ cache, timeoutMs: 300 });
+
+    expect(health?.problems).toEqual(['pid now belongs to another process', expect.stringMatching(new RegExp(`^DevTools socket ${new URL(wsEndpoint).host} is not answering \\(.*timeout`))]);
+  });
+
+  it('marks an instance older than the maximum age as due for recycling', async () => {
+    await (await acquireBrowser({ cache })).close();
+
+    const [health] = await inspectBrowserInstances({ cache, now: Date.now() + 2 * hour });
+
+    expect({ expired: health?.expired, problems: health?.problems }).toEqual({ expired: true, problems: [] });
   });
 });

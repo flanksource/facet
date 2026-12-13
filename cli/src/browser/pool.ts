@@ -357,6 +357,54 @@ async function leasedBrowser(options: {
   };
 }
 
+export interface BrowserInstanceHealth {
+  instance: PooledInstance;
+  /** The `Browser` field of the DevTools socket's `/json/version`, when it answered. */
+  version?: string;
+  /** Open page targets, when the socket answered. */
+  pages?: number;
+  /** Due for recycling: older than the pool's maximum age. */
+  expired: boolean;
+  /** What is wrong with the instance; empty when it is healthy. */
+  problems: string[];
+}
+
+async function devtools<T>(instance: PooledInstance, path: string, timeoutMs: number): Promise<T> {
+  const { host } = new URL(instance.wsEndpoint);
+  const response = await fetch(`http://${host}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return await response.json() as T;
+}
+
+/**
+ * Probes each pooled instance without taking a lease: its process, whether the pid is still that Chrome,
+ * whether its DevTools socket answers as the same browser, and the leases and retirement marker it carries.
+ */
+export async function inspectBrowserInstances(options: { cache?: string; now?: number; maxAgeMs?: number; timeoutMs?: number } = {}): Promise<BrowserInstanceHealth[]> {
+  const { cache = sharedRuntimeCacheRoot(), now = Date.now(), maxAgeMs = browserMaxAgeMs, timeoutMs = 2_000 } = options;
+  return Promise.all(listBrowserInstances(cache, now).map(async (instance): Promise<BrowserInstanceHealth> => {
+    const problems: string[] = [];
+    const health: BrowserInstanceHealth = { instance, expired: instance.ageMs > maxAgeMs, problems };
+    if (!processAlive(instance.pid)) problems.push('process has exited');
+    else if (pidIdentity(instance) === 'other') problems.push('pid now belongs to another process');
+    try {
+      const { Browser, webSocketDebuggerUrl } = await devtools<{ Browser: string; webSocketDebuggerUrl: string }>(instance, '/json/version', timeoutMs);
+      if (webSocketDebuggerUrl !== instance.wsEndpoint) problems.push(`DevTools socket ${new URL(instance.wsEndpoint).host} is answered by another browser (${webSocketDebuggerUrl})`);
+      else {
+        health.version = Browser;
+        health.pages = (await devtools<Array<{ type: string }>>(instance, '/json/list', timeoutMs)).filter(target => target.type === 'page').length;
+      }
+    } catch (error) {
+      const { cause, message } = error as Error & { cause?: { code?: string; message?: string } };
+      problems.push(`DevTools socket ${new URL(instance.wsEndpoint).host} is not answering (${cause?.code ?? cause?.message ?? message})`);
+    }
+    const leases = join(instance.root, 'leases');
+    if (hasAbandonedLeases(leases)) problems.push('holds a lease from a render that exited without releasing it');
+    if (existsSync(retiredMarker(instance)) && !hasLiveLeases(leases)) problems.push('is retired but still running with no render holding it');
+    return health;
+  }));
+}
+
 /** Every pooled instance under the cache, for `facet browsers list`. */
 export function listBrowserInstances(cache = sharedRuntimeCacheRoot(), now = Date.now()): PooledInstance[] {
   const root = browsersRoot(cache);
