@@ -56,6 +56,32 @@ describe('projectRequirements', () => {
     expect(accepted).toEqual({ '1.1.0': false, '1.3.0': true, '2.0.0': true, '3.0.0': false });
   });
 
+  it('discards conjunctions no version satisfies while expanding, so sixteen overlapping two-major ranges stay small', () => {
+    const dependencies = Array.from({ length: 16 }, (_, patch) => ({ peerDependencies: { [facet]: `^1.0.${patch} || ^2.0.${patch}` } }));
+
+    const requires = projectRequirements({}, dependencies);
+
+    expect(requires![facet]!.length).toBeLessThan(100);
+    expect(acceptedBy(requires![facet]!, ['1.0.14', '1.0.15', '1.9.0', '2.0.14', '2.0.15', '2.9.0', '3.0.15'])).toEqual({ '1.0.14': false, '1.0.15': true, '1.9.0': true, '2.0.14': false, '2.0.15': true, '2.9.0': true, '3.0.15': false });
+  });
+
+  it('drops bounds another bound already implies', () => {
+    const requires = projectRequirements({ peerDependencies: { [facet]: '>=1.0.0 <5.0.0' } }, [{ peerDependencies: { [facet]: '>=1.2.0 <4.0.0' } }, { peerDependencies: { [facet]: '>1.2.0 <=3.0.0' } }]);
+
+    expect(requires![facet]).toBe('>1.2.0 <=3.0.0');
+  });
+
+  it('keeps only the alternatives every range shares', () => {
+    const requires = projectRequirements({ peerDependencies: { [facet]: '^1.0.0 || ^3.0.0' } }, [{ peerDependencies: { [facet]: '^2.0.0 || >=3.1.0 <4.0.0' } }]);
+
+    expect(acceptedBy(requires![facet]!, ['1.5.0', '2.5.0', '3.0.5', '3.1.0', '3.9.0', '4.0.0'])).toEqual({ '1.5.0': false, '2.5.0': false, '3.0.5': false, '3.1.0': true, '3.9.0': true, '4.0.0': false });
+  });
+
+  it('fails when the ranges have no version in common instead of accepting every version', () => {
+    expect(() => projectRequirements({ peerDependencies: { [facet]: '^1.0.0' } }, [{ peerDependencies: { [facet]: '^2.0.0' } }]))
+      .toThrow(`No ${facet} version satisfies every declared range: ^1.0.0, ^2.0.0`);
+  });
+
   it('fails on a dependency peer range that cannot be parsed', () => {
     expect(() => projectRequirements({ peerDependencies: { [facet]: '^1.0.0' } }, [{ peerDependencies: { [facet]: 'not a range' } }]))
       .toThrow(`Invalid ${facet} range "not a range"`);
