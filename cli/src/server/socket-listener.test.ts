@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listenOnSocket, prepareSocket } from './socket-listener.js';
+import { idleTracker, listenOnSocket, prepareSocket } from './socket-listener.js';
 
 let directory: string | undefined;
 const servers: Server[] = [];
@@ -28,6 +28,24 @@ describe('listenOnSocket', () => {
     servers.push(server);
     await listenOnSocket(server, socket);
     expect(lstatSync(socket).mode & 0o077).toBe(0);
+  });
+});
+
+describe('idleTracker', () => {
+  it('stops only after start(), so a short timeout cannot fire while the socket is still being bound', () => {
+    vi.useFakeTimers();
+    try {
+      const timeoutMs = 50;
+      const onIdle = vi.fn();
+      const idle = idleTracker(timeoutMs, onIdle);
+      vi.advanceTimersByTime(timeoutMs * 2);
+      expect(onIdle).not.toHaveBeenCalled();
+      idle.start();
+      vi.advanceTimersByTime(timeoutMs);
+      expect(onIdle).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

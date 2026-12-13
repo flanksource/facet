@@ -279,6 +279,7 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
       await prepareSocket(config.socket);
       await listenOnSocket(httpServer, config.socket);
       publishSocket(config.socket);
+      idle.start();
     } else {
       port = await new Promise<number>((resolveListen, rejectListen) => {
         httpServer.once('error', rejectListen);
