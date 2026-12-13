@@ -61,7 +61,7 @@ export function registerOfficeCommands(options: {
               redact: parseRedactAllow(flags.allow), live: flags.live, postProcessCss: flags.postProcessCss,
               theme: flags.theme, fontSize: flags.fontSize, embedFormat: flags.embedFormat, embedSize: flags.embedSize, sandbox: flags.sandbox,
             };
-            if (facetURL) await renderWithServer({ facetURL, format, options: generateOptions });
+            if (facetURL) await renderWithServer({ server: { url: facetURL }, format, options: generateOptions });
             else await (format === 'docx' ? generateDOCX : generatePPTX)(generateOptions);
           }
         } catch (error) {

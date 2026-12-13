@@ -75,10 +75,11 @@ export function handleResultsRoute(id: string, cache: RenderCache, request?: Req
   });
 }
 
-export function handleHealthz(pool: WorkerPool): Response {
+export function handleHealthz(pool: WorkerPool, extra?: Record<string, unknown>): Response {
   const memory = process.memoryUsage();
   return Response.json({
     status: 'ok',
+    ...extra,
     workers: pool.stats(),
     memory: {
       rssMb: Number((memory.rss / 1024 / 1024).toFixed(1)),
@@ -133,7 +134,7 @@ export async function handleRender(
   const timings = new RenderTimings();
   let parsed: ParsedRenderRequest;
   try {
-    parsed = await parseRenderRequest(request, config.maxUploadSize);
+    parsed = await parseRenderRequest(request, config.maxUploadSize, { projectPaths: !!config.socket });
     await resolveRenderTheme(parsed, config, workspace);
     validateRequestModuleMode(parsed, config.skipModules);
   } catch (error) {
@@ -179,7 +180,7 @@ export function handleRenderStream(
     let parsed: ParsedRenderRequest;
     try {
       progress.emit('parsing', 'Parsing request...');
-      parsed = await parseRenderRequest(request, config.maxUploadSize);
+      parsed = await parseRenderRequest(request, config.maxUploadSize, { projectPaths: !!config.socket });
       if (parsed.htmlMode === 'bundle') throw new RenderError('INVALID_REQUEST', 'Bundled HTML is available on /render', 400);
       await resolveRenderTheme(parsed, config, workspace);
       validateRequestModuleMode(parsed, config.skipModules);
@@ -203,7 +204,7 @@ export function handleRenderStream(
         signal.throwIfAborted();
         const pageRuntime = config.pdfRenderer === 'page-runtime' && parsed.format === 'pdf';
         const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
-        const cacheable = isCacheable(parsed);
+        const cacheable = isCacheable(parsed, pageRuntime);
         const lookupStartedAt = performance.now();
         const cached = cacheable && !pageRuntime ? cache.get(cacheKey) : undefined;
         if (cached) {
@@ -307,7 +308,10 @@ export function cacheKeyForRequest(parsed: ParsedRenderRequest, config: ServerCo
  * the original timestamp on every later render, so these bypass the cache.
  * Only the PDF path applies the signature.
  */
-function isCacheable(parsed: ParsedRenderRequest): boolean {
+/** `contentKeyed`: the renderer keys results by the template's content (page runtime), not by the request's source field. */
+function isCacheable(parsed: ParsedRenderRequest, contentKeyed: boolean): boolean {
+  // A project path names files that change on disk between requests.
+  if (parsed.source.kind === 'path' && !contentKeyed) return false;
   return !(parsed.signature && parsed.format === 'pdf') && parsed.htmlMode !== 'linked' && parsed.htmlMode !== 'bundle';
 }
 
@@ -384,12 +388,12 @@ async function doRender(options: DirectRenderOptions): Promise<Response> {
   const { parsed, config, pool, templates, cache, s3, logger, timings, signal } = options;
   signal?.throwIfAborted();
   if (config.pdfRenderer === 'page-runtime' && parsed.format === 'pdf') {
-    const result = await renderPageRuntimePDF({ parsed, config, pool, templates, cache, logger, timings, signal: signal ?? new AbortController().signal, resultKey: key => isCacheable(parsed) ? key : freshResultKey() });
+    const result = await renderPageRuntimePDF({ parsed, config, pool, templates, cache, logger, timings, signal: signal ?? new AbortController().signal, resultKey: key => isCacheable(parsed, true) ? key : freshResultKey() });
     if (parsed.output === 's3') return respondWithOutput({ content: result.content, contentType: 'application/pdf', extension: 'pdf', templateName: result.templateName, parsed, s3, logger });
     return Response.json({ url: `/results/${result.key}` });
   }
   const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
-  const cacheable = isCacheable(parsed);
+  const cacheable = isCacheable(parsed, false);
   const cached = cacheable ? cache.lookup(cacheKey) : undefined;
   if (cached) {
     const metadata = renderContentTypeMetadata(cached.contentType);

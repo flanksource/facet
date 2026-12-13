@@ -32,14 +32,18 @@ import { startPageRuntimeHost } from './page-runtime-worker.js';
 import { documentRuntime } from '../generators/html-artifact.js';
 import { WorkspaceThemes } from './workspace-themes.js';
 import { handleWorkspaceThemes } from './workspace-theme-routes.js';
+import { idleTracker, isSocketApiRoute, prepareSocket, publishSocket, unpublishSocket } from './socket-listener.js';
 
 const facetVersion: string = JSON.parse(readFileSync(assetPath('package.json'), 'utf-8')).version;
 const openapiSpec: string = readFileSync(assetPath('openapi.yaml'), 'utf-8');
 
 export interface ServerHandle {
+  /** 0 for a socket server. */
   port: number;
   url: string;
   stop: () => Promise<void>;
+  /** Settles once the server has stopped, whether by stop() or by its idle timeout. */
+  stopped: Promise<void>;
 }
 
 export async function createServer(config: ServerConfig): Promise<ServerHandle> {
@@ -88,6 +92,9 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
 
   async function handleRequest(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (config.socket && !isSocketApiRoute(request.method, url.pathname)) {
+      return Response.json({ error: { code: 'NOT_FOUND', message: 'A socket server serves only the render API' } }, { status: 404 });
+    }
     const address = httpServer.address();
     const serverPort = typeof address === 'object' && address ? address.port : config.port;
     if (themeWorkspace && (!['localhost', '127.0.0.1'].includes(url.hostname) || (url.port || '80') !== String(serverPort))) {
@@ -107,7 +114,7 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
     }
 
     if (url.pathname === '/healthz' && request.method === 'GET') {
-      return handleHealthz(pool);
+      return handleHealthz(pool, config.socket ? { requests: idle.stats() } : undefined);
     }
 
     if (/^\/runtime-assets\/[a-f0-9]{64}\/page-runtime\.js$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
@@ -226,8 +233,34 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
     return Response.json({ error: { code: 'NOT_FOUND', message: 'Not found' } }, { status: 404 });
   }
 
+  let stopping: Promise<void> | undefined;
+  let markStopped!: () => void;
+  const stopped = new Promise<void>(resolveStopped => { markStopped = resolveStopped; });
+  const stop = () => stopping ??= (async () => {
+    idle.stop();
+    await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));
+    if (config.socket) unpublishSocket(config.socket);
+    await Promise.all([
+      ...Array.from(browserOrigins.values(), async runtime => (await runtime).close()),
+      ...Array.from(workspaceOrigins.values(), ({ runtime }) => runtime.then(value => value.close())),
+      pool.shutdown(),
+      runtimeHost?.close(),
+      shutdownPersistentSsrLoaders(ssrLoaderOwner),
+    ]);
+    markStopped();
+  })();
+  const idle = idleTracker(config.socket ? config.idleTimeoutMs ?? 0 : 0, () => {
+    logger.info(`Stopping after ${config.idleTimeoutMs}ms without a render request`);
+    void stop().catch(error => logger.error(`Failed to stop idle server: ${error instanceof Error ? error.message : String(error)}`));
+  });
+
   const httpServer = createHttpServer((req, res) => {
     const signal = requestAbortSignal(req, res);
+    // Health probes (clients, `facet doctor`) must not keep an idle server alive.
+    if (req.url !== '/healthz') {
+      idle.begin();
+      res.once('close', idle.end);
+    }
     Promise.resolve()
       .then(() => nodeToWebRequest(req, signal))
       .then((request) => withPersistentSsrLoaderOwner(ssrLoaderOwner, () => handleRequest(request)))
@@ -240,33 +273,35 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
   });
   httpServer.requestTimeout = 120_000;
 
-  const port = await new Promise<number>((resolveListen, rejectListen) => {
-    httpServer.once('error', rejectListen);
-    // Bind all interfaces: Kubernetes probes and pod-network traffic reach the
-    // server via the pod IP, not loopback.
-    httpServer.listen(config.port, themeWorkspace ? '127.0.0.1' : undefined, () => {
-      const addr = httpServer.address();
-      resolveListen(typeof addr === 'object' && addr ? addr.port : config.port);
-    });
-  });
+  let port = 0;
+  try {
+    if (config.socket) {
+      await prepareSocket(config.socket);
+      await new Promise<void>((resolveListen, rejectListen) => {
+        httpServer.once('error', rejectListen);
+        httpServer.listen(config.socket, resolveListen);
+      });
+      publishSocket(config.socket);
+    } else {
+      port = await new Promise<number>((resolveListen, rejectListen) => {
+        httpServer.once('error', rejectListen);
+        // Bind all interfaces: Kubernetes probes and pod-network traffic reach the
+        // server via the pod IP, not loopback.
+        httpServer.listen(config.port, themeWorkspace ? '127.0.0.1' : undefined, () => {
+          const addr = httpServer.address();
+          resolveListen(typeof addr === 'object' && addr ? addr.port : config.port);
+        });
+      });
+    }
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 
-  const origin = `http://${themeWorkspace ? '127.0.0.1' : 'localhost'}:${port}`;
+  const origin = config.socket ? `unix:${config.socket}` : `http://${themeWorkspace ? '127.0.0.1' : 'localhost'}:${port}`;
   logger.success(`Server listening on ${origin}`);
 
-  return {
-    port,
-    url: origin,
-    stop: async () => {
-      await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));
-      await Promise.all([
-        ...Array.from(browserOrigins.values(), async runtime => (await runtime).close()),
-        ...Array.from(workspaceOrigins.values(), ({ runtime }) => runtime.then(value => value.close())),
-        pool.shutdown(),
-        runtimeHost?.close(),
-        shutdownPersistentSsrLoaders(ssrLoaderOwner),
-      ]);
-    },
-  };
+  return { port, url: origin, stop, stopped };
 }
 
 /** Adapt a node:http request into a Web Fetch Request the route handlers expect. */
@@ -319,11 +354,8 @@ export async function startServer(flags: ServerCLIFlags): Promise<void> {
   const config = loadConfig(flags);
   const handle = await createServer(config);
 
-  const shutdown = async () => {
-    await handle.stop();
-    process.exit(0);
-  };
-
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', () => void handle.stop());
+  process.on('SIGINT', () => void handle.stop());
+  await handle.stopped;
+  process.exit(0);
 }

@@ -5,7 +5,9 @@ import { join } from 'path';
 import { spawnSync } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
 import { browsersRoot } from '../browser/pool.js';
-import { runDoctor, preflight, PreflightError, checkBrowserPool } from './doctor.js';
+import { runDoctor, preflight, PreflightError, checkBrowserPool, checkLocalServers } from './doctor.js';
+import { localServersRoot } from '../server/local-server.js';
+import { VERSION } from '../version-generated.js';
 
 let consumerRoot: string;
 let savedStdoutWrite: typeof process.stdout.write;
@@ -41,6 +43,7 @@ describe('runDoctor JSON contract', () => {
       'native-bindings',
       'chromium',
       'browser-pool',
+      'local-server',
       'git',
       'tar',
       'oxc-node',
@@ -168,6 +171,28 @@ describe('checkBrowserPool', () => {
       first: '1 instance(s), 1 unhealthy',
       instance: `pid ${pid} ✗ process has exited; DevTools socket 127.0.0.1:${port} is not answering (ECONNREFUSED) — version unknown, up 0m, 0 lease(s), DevTools 127.0.0.1:${port}`,
       hint: 'Run `facet browsers stop --all` to close them; the next render starts a fresh Chrome.',
+    });
+  });
+});
+
+describe('checkLocalServers', () => {
+  it('passes when no local render server is running', async () => {
+    expect(await checkLocalServers({ cache: consumerRoot })).toMatchObject({ status: 'pass', message: 'none running; the next `facet pdf` starts one' });
+  });
+
+  it('warns about a server that exited without removing its socket', async () => {
+    const pid = spawnSync(process.execPath, ['-e', '0']).pid;
+    const socket = join(localServersRoot(consumerRoot), 'abc', 'api.sock');
+    const startedAt = Date.now() - 5 * 60_000;
+    mkdirSync(join(localServersRoot(consumerRoot), 'abc'), { recursive: true });
+    writeFileSync(join(localServersRoot(consumerRoot), 'abc', 'server.json'), JSON.stringify({ schema: 1, pid, version: VERSION, socket, startedAt, cwd: consumerRoot }));
+
+    const result = await checkLocalServers({ cache: consumerRoot, now: startedAt + 5 * 60_000 });
+
+    expect({ status: result.status, lines: result.message.split('\n').map(line => line.trim()), hint: result.hint }).toEqual({
+      status: 'warn',
+      lines: ['1 server(s), 1 unhealthy', `pid ${pid} ✗ process has exited without removing its socket — Facet ${VERSION}, up 5m, ${socket}`],
+      hint: 'Run `facet server stop`; it clears servers that exited and lists any that still hold a pid.',
     });
   });
 });

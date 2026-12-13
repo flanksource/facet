@@ -76,7 +76,7 @@ describe('renderWithServer', () => {
     });
     const { options } = await fixture();
     options.fontSize = 20;
-    await renderWithServer({ facetURL, format, options });
+    await renderWithServer({ server: { url: facetURL }, format, options });
     expect(received).toContain(`"format":"${format}"`);
     expect(received).toContain('"fontSize":20');
     expect(received).not.toContain('"pdfOptions"');
@@ -93,7 +93,7 @@ describe('renderWithServer', () => {
     });
     const { options } = await fixture();
 
-    await renderWithServer({ facetURL, format: 'html', options });
+    await renderWithServer({ server: { url: facetURL }, format: 'html', options });
 
     expect(received).toMatchObject({
       method: 'POST',
@@ -119,7 +119,7 @@ describe('renderWithServer', () => {
     });
     const { options } = await fixture();
 
-    await renderWithServer({ facetURL, format: 'pdf', options });
+    await renderWithServer({ server: { url: facetURL }, format: 'pdf', options });
 
     await expect(readFile(join(options.outputDir, 'report.pdf'))).resolves.toEqual(pdf);
   });
@@ -145,7 +145,7 @@ describe('renderWithServer', () => {
     };
     options.pageSizeOverride = 'facebook-square';
 
-    await renderWithServer({ facetURL, format: 'png', options });
+    await renderWithServer({ server: { url: facetURL }, format: 'png', options });
 
     expect(received.body).toContain('"format":"png"');
     expect(received.body).toContain('"pageSizeOverride":"facebook-square"');
@@ -161,7 +161,37 @@ describe('renderWithServer', () => {
     });
     const { options } = await fixture();
 
-    await expect(renderWithServer({ facetURL, format: 'html', options }))
+    await expect(renderWithServer({ server: { url: facetURL }, format: 'html', options }))
       .rejects.toThrow('Facet server returned 422: Template rejected');
+  });
+
+  it('sends the project path as JSON over a socket and fetches the PDF over it, keeping error codes', async () => {
+    const pdf = Buffer.from('%PDF-socket-result');
+    const { root, options } = await fixture();
+    const socket = join(root, 'api.sock');
+    const received: { contentType?: string; body?: Record<string, unknown> } = {};
+    let reject = false;
+    const server = createServer(async (request, response) => {
+      if (request.url === '/render') {
+        received.contentType = request.headers['content-type'];
+        received.body = JSON.parse((await body(request)).toString('utf8'));
+        response.writeHead(reject ? 400 : 200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(reject ? { error: { code: 'BROWSER_UNSUPPORTED', message: 'Uses node:fs' } } : { url: '/results/0123456789abcdef' }));
+        return;
+      }
+      response.writeHead(request.url === '/results/0123456789abcdef' ? 200 : 404, { 'content-type': 'application/pdf' });
+      response.end(pdf);
+    });
+    servers.push(server);
+    await new Promise<void>((resolveListen) => server.listen(socket, resolveListen));
+
+    await renderWithServer({ server: { socket }, format: 'pdf', options });
+
+    expect({ contentType: received.contentType, path: received.body?.path, data: received.body?.data, format: received.body?.format }).toEqual({
+      contentType: 'application/json', path: { root, entryFile: 'Template.tsx' }, data: { title: 'Remote report' }, format: 'pdf',
+    });
+    await expect(readFile(join(options.outputDir, 'report.pdf'))).resolves.toEqual(pdf);
+    reject = true;
+    await expect(renderWithServer({ server: { socket }, format: 'pdf', options })).rejects.toMatchObject({ code: 'BROWSER_UNSUPPORTED', status: 400 });
   });
 });

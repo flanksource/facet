@@ -10,16 +10,28 @@ import { scopeHTML } from './css-scoper.js';
 import { applyPDFSecurity } from './pdf-security.js';
 import { resolveTemplateSource } from './template-source.js';
 import { runLowPriority } from './subprocess-priority.js';
+import { socketFetch } from './socket-http.js';
 
 const archiveExcludes = [
   '.git', '.facet', '.gavel', '.task', '.tmp', 'node_modules',
   'dist', 'dist-*', 'npm-dist', 'coverage', '.DS_Store',
 ];
 
+/** A remote Facet server takes the project as an upload; the local socket server reads it in place. */
+export type ServerTransport = { url: string } | { socket: string };
+
 export interface ServerRenderOptions {
-  facetURL: string;
+  server: ServerTransport;
   format: RenderFormat;
   options: GenerateOptions;
+}
+
+/** A Facet server's error response, with the code a caller can act on (such as BROWSER_UNSUPPORTED). */
+export class FacetServerError extends Error {
+  constructor(readonly status: number, readonly code: string | undefined, message: string) {
+    super(message);
+    this.name = 'FacetServerError';
+  }
 }
 
 export function resolveFacetURL(flag?: string, environment = process.env['FACET_URL']): string | undefined {
@@ -47,19 +59,7 @@ async function createProjectArchive(template: string, options: GenerateOptions):
   archive: Buffer;
   entryFile: string;
 }> {
-  const source = await resolveTemplateSource(template, {
-    refresh: options.refresh,
-    verbose: Boolean(options.verbose),
-  });
-  const absoluteTemplate = resolve(source.consumerRoot ?? process.cwd(), source.templatePath);
-  const consumerRoot = source.consumerRoot ?? (absoluteTemplate.startsWith(`${resolve(process.cwd())}${sep}`)
-    ? resolve(process.cwd())
-    : dirname(absoluteTemplate));
-  const entryFile = relative(consumerRoot, absoluteTemplate).split(sep).join('/');
-  if (!entryFile || entryFile === '..' || entryFile.startsWith('../')) {
-    throw new Error(`Template must be inside its project root: ${template}`);
-  }
-
+  const { consumerRoot, entryFile } = await projectSource(template, options);
   const temporaryDirectory = await mkdtemp(join(tmpdir(), 'facet-upload-'));
   const archivePath = join(temporaryDirectory, 'project.tar.gz');
   try {
@@ -78,24 +78,47 @@ async function createProjectArchive(template: string, options: GenerateOptions):
   }
 }
 
-async function serverError(response: Response): Promise<Error> {
+/** The template's project root and its path inside it, as the server resolves a project. */
+async function projectSource(template: string, options: GenerateOptions): Promise<{ consumerRoot: string; entryFile: string }> {
+  const source = await resolveTemplateSource(template, {
+    refresh: options.refresh,
+    verbose: Boolean(options.verbose),
+  });
+  const absoluteTemplate = resolve(source.consumerRoot ?? process.cwd(), source.templatePath);
+  const consumerRoot = source.consumerRoot ?? (absoluteTemplate.startsWith(`${resolve(process.cwd())}${sep}`)
+    ? resolve(process.cwd())
+    : dirname(absoluteTemplate));
+  const entryFile = relative(consumerRoot, absoluteTemplate).split(sep).join('/');
+  if (!entryFile || entryFile === '..' || entryFile.startsWith('../')) {
+    throw new Error(`Template must be inside its project root: ${template}`);
+  }
+  return { consumerRoot, entryFile };
+}
+
+async function serverError(response: Response): Promise<FacetServerError> {
   const text = await response.text();
   let message = text || response.statusText;
+  let code: string | undefined;
   try {
-    const parsed = JSON.parse(text) as { error?: { message?: string } };
+    const parsed = JSON.parse(text) as { error?: { code?: string; message?: string } };
     message = parsed.error?.message || message;
+    code = parsed.error?.code;
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
   }
-  return new Error(`Facet server returned ${response.status}: ${message}`);
+  return new FacetServerError(response.status, code, `Facet server returned ${response.status}: ${message}`);
 }
 
-async function checkedFetch(url: URL, init?: RequestInit): Promise<Response> {
+async function serverFetch(server: ServerTransport, path: string, init: { method?: string; headers?: Record<string, string>; body?: string | FormData } = {}): Promise<Response> {
+  const label = 'url' in server ? new URL(server.url).origin : `unix:${server.socket}`;
+  if (!('url' in server) && init.body instanceof FormData) throw new Error('The local socket server takes JSON render requests');
   let response: Response;
   try {
-    response = await fetch(url, init);
+    response = 'url' in server
+      ? await fetch(new URL(path, `${server.url}/`), init)
+      : await socketFetch(server.socket, path, { ...init, body: init.body as string | undefined });
   } catch (error) {
-    throw new Error(`Failed to reach Facet server at ${url.origin}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Failed to reach Facet server at ${label}: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (!response.ok) throw await serverError(response);
   return response;
@@ -105,8 +128,8 @@ async function readOptionalFile(path?: string): Promise<string | undefined> {
   return path ? readFile(resolve(path), 'utf-8') : undefined;
 }
 
-export async function renderWithServer({ facetURL, format, options }: ServerRenderOptions): Promise<void> {
-  rejectLocalOnlyOptions(options);
+export async function renderWithServer({ server, format, options }: ServerRenderOptions): Promise<void> {
+  if ('url' in server) rejectLocalOnlyOptions(options);
   const logger = new Logger(options.verbose);
   const dataLoader = new DataLoader(logger);
   const { data, outputName } = await dataLoader.load(options);
@@ -114,17 +137,12 @@ export async function renderWithServer({ facetURL, format, options }: ServerRend
     await new DataValidator(logger).validate(data, options.schema);
   }
 
-  const { archive, entryFile } = await createProjectArchive(options.template, options);
-  const form = new FormData();
-  form.set('archive', new Blob([new Uint8Array(archive)], { type: 'application/gzip' }), 'project.tar.gz');
-  form.set('data', JSON.stringify(data));
-  form.set('options', JSON.stringify({
+  const renderOptions = {
     format,
     htmlMode: options.htmlMode,
     htmlRuntimeOrigin: options.htmlRuntimeOrigin,
     htmlCssScope: options.htmlMode === 'linked' || options.htmlMode === 'bundle' ? options.cssScope : undefined,
     theme: options.theme,
-    entryFile,
     filename: `${outputName}.${format}`,
     live: options.live,
     postProcessCss: options.postProcessCss,
@@ -148,11 +166,21 @@ export async function renderWithServer({ facetURL, format, options }: ServerRend
       fontSize: options.fontSize,
     } : undefined,
     pngOptions: format === 'png' ? options.pngOptions : undefined,
-  }));
+  };
+  let body: string | FormData;
+  if ('url' in server) {
+    const { archive, entryFile } = await createProjectArchive(options.template, options);
+    body = new FormData();
+    body.set('archive', new Blob([new Uint8Array(archive)], { type: 'application/gzip' }), 'project.tar.gz');
+    body.set('data', JSON.stringify(data));
+    body.set('options', JSON.stringify({ ...renderOptions, entryFile }));
+  } else {
+    const { consumerRoot, entryFile } = await projectSource(options.template, options);
+    body = JSON.stringify({ ...renderOptions, data, path: { root: consumerRoot, entryFile } });
+  }
 
-  const renderURL = new URL('/render', `${facetURL}/`);
-  logger.info(`Submitting ${basename(options.template)} to ${renderURL.origin}`);
-  const response = await checkedFetch(renderURL, { method: 'POST', body: form });
+  logger.info(`Submitting ${basename(options.template)} to ${'url' in server ? new URL(server.url).origin : 'the local render server'}`);
+  const response = await serverFetch(server, '/render', { method: 'POST', body, ...(typeof body === 'string' ? { headers: { 'content-type': 'application/json' } } : {}) });
   let output: Buffer | string;
   let script: string | undefined;
   if (format === 'html' && options.htmlMode === 'bundle') {
@@ -168,7 +196,7 @@ export async function renderWithServer({ facetURL, format, options }: ServerRend
     if (typeof result.url !== 'string' || !result.url) {
       throw new Error(`Facet server ${format.toUpperCase()} response did not include a result URL`);
     }
-    const pdfResponse = await checkedFetch(new URL(result.url, renderURL));
+    const pdfResponse = await serverFetch(server, 'url' in server ? new URL(result.url, `${server.url}/`).href : new URL(result.url, 'http://localhost').pathname);
     output = Buffer.from(await pdfResponse.arrayBuffer());
     if (format === 'pdf' && (options.encryption || options.signature)) {
       output = await applyPDFSecurity(output, {

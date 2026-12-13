@@ -5,6 +5,7 @@ const RENDER_PHASES = [
   { name: 'cache-hit', description: 'Cache hit' },
   { name: 'dependency-install', description: 'Dependency install' },
   { name: 'vite', description: 'Vite' },
+  { name: 'live-render', description: 'Live page load and snapshot' },
   { name: 'tailwind', description: 'Tailwind CSS' },
   { name: 'header-generation', description: 'Header generation' },
   { name: 'runtime-queue', description: 'Runtime worker queue' },

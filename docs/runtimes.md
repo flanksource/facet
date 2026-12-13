@@ -254,7 +254,7 @@ With `--facet-url`, the server prepares the export. Direct API calls with `forma
 facet serve --templates-dir ./reports --pdf-renderer page-runtime
 ```
 
-The setting applies to PDF jobs on `/render` and `/render/stream`. Both endpoints accept server templates, inline code, project archives, and remote template references. The page runtime lays out each Facet `Page` at its print width, including named presets and custom dimensions. Set `pageSizeOverride` to use one size for the whole PDF or `pdfOptions.landscape` to turn portrait sheets sideways. Use browser-compatible imports and dependencies. Project-local package links, Node APIs, and project package overrides are unavailable in this renderer. Compile and asset errors identify the source file and phase. The standalone local `facet pdf` command and other server output formats continue to use their existing renderers.
+The setting applies to PDF jobs on `/render` and `/render/stream`. Both endpoints accept server templates, inline code, project archives, and remote template references. The page runtime lays out each Facet `Page` at its print width, including named presets and custom dimensions. Set `pageSizeOverride` to use one size for the whole PDF or `pdfOptions.landscape` to turn portrait sheets sideways. Use browser-compatible imports and dependencies. Project-local package links, Node APIs, and project package overrides are unavailable in this renderer; requests that need them fail with the error code `BROWSER_UNSUPPORTED`. Compile and asset errors identify the source file and phase. Other server output formats continue to use the Node renderer. `facet pdf` uses this renderer through a local socket server; see [Local render server](#local-render-server).
 
 Each worker keeps the installed or selected named runtime warm. Operator-installed templates with matching resolved package locks share a frame. Each job mounts a new document, while a new lock opens a fresh frame in that worker. Inline, archive, and remote templates run in separate browser contexts. Facet takes a snapshot after fonts, images, and diagrams are ready. The trusted browser host sanitizes it outside the template frame before handing it to the PDF pipeline for pagination, page sizes, headers and footers, and PDF security.
 
@@ -267,6 +267,32 @@ FACET_TEST_PAGE_RUNTIME=1 FACET_BENCH_PAGE_RUNTIME=1 pnpm --dir cli exec vitest 
 ```
 
 Set `PUPPETEER_EXECUTABLE_PATH` if Chromium is installed outside the system paths. Worker RSS is available on Linux.
+
+## Local render server
+
+`facet pdf` renders through a background `facet serve` that runs the [page runtime](#server-pdf-runtime). The server keeps Facet and Clicky UI loaded in a warm browser frame, so a render compiles only the template instead of loading every library module through a Vite dev server. The first `facet pdf` starts the server and takes about as long as a local render. Later renders reuse it. For the diagram vocabulary example, a warm render takes about 2.7s against 10s in-process, and a repeat with unchanged template and data is served from the render cache in under a second.
+
+The server listens only on an owner-only Unix socket in `<cache>/local-servers/<key>/`, beside its `server.json` record and `server.log`. It serves only `/healthz`, `/render`, `/render/stream` and `/results/<id>`, and reads your project in place instead of uploading it. A server runs per Facet build, runtime chain and set of installed theme packages, so a rebuilt CLI or a changed [cache default](#cache-defaults) gets a server of its own. Each server stops after 15 minutes without a render request; health probes do not count as requests.
+
+Choose the renderer with `--renderer` or `FACET_RENDERER`:
+
+| Value | Behaviour |
+|---|---|
+| `auto` (default) | Render through the local server. If the server cannot start (for example, no working Chromium sandbox) or answers `BROWSER_UNSUPPORTED`, warn `Rendering locally: <reason>` and render in-process. Other errors from the server are reported, naming `--renderer local`. |
+| `page-runtime` | Render through the local server and never fall back. |
+| `local` | Always render in-process with Vite. |
+
+The page runtime cannot run templates that import Node APIs or packages outside the runtime's library set, link project-local packages (`file:` or `link:` dependencies), or declare package overrides of their own. `auto` renders those templates in-process. Overrides declared by an enclosing pnpm workspace do not count, because the server reads only the template's project folder. `--skip-modules`, `--sandbox`, `--debug` and `--runtime` always render in-process, and `--facet-url` renders on that remote server instead.
+
+```sh
+facet server list           # pid, Facet version, age, idle time, socket
+facet server stop           # stop every local server cleanly; clears records of servers that exited
+facet pdf Report.tsx --renderer local
+```
+
+`facet doctor` reports each server under "Local render servers", with its version, age and idle time, and warns when one exited without removing its socket or does not answer. `facet server stop` stops servers that answer. It leaves a live process whose socket does not answer alone, because that pid may now belong to another program.
+
+Run a socket server yourself with `facet serve --socket <path>`, with an optional `--idle-timeout <ms>` (default 900000; 0 never stops). The socket replaces the TCP listener, so it cannot be combined with `--port`, `--api-key`, `--themes-dir` or the S3 options. Socket requests may name a project on the server's disk as `{"path": {"root": "/abs/project", "entryFile": "Report.tsx"}}`; TCP requests may not.
 
 ## Playground runtimes
 

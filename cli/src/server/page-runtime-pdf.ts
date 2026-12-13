@@ -24,7 +24,7 @@ export async function renderPageRuntimePDF(job: Job): Promise<{ content: Buffer;
   const { parsed, config, pool, signal, timings } = job;
   job.progress?.emit('resolving', `Resolving template (${parsed.source.kind})...`);
   signal.throwIfAborted();
-  const source = await resolveTemplateSource(parsed, job.templates, config);
+  const source = await resolveTemplateSource(parsed, job.templates, config, { workspace: false });
   try {
     const template = await readBrowserTemplate({ source, parsed, skipModules: config.skipModules, maxBytes: config.maxUploadSize, signal });
     const worker = await timings.measure('runtime-queue', () => pool.acquire(signal));
@@ -55,7 +55,7 @@ async function renderOnWorker(options: { job: Job; source: ResolvedSource; templ
   try {
     if (signal.aborted) abort();
     signal.throwIfAborted();
-    session = await runtime.acquire({ trusted: parsed.source.kind === 'local', timings, signal, theme: parsed.workspaceTheme });
+    session = await runtime.acquire({ trusted: parsed.source.kind === 'local' || parsed.source.kind === 'path', timings, signal, theme: parsed.workspaceTheme });
     published = publishRenderSource(session.origin, template);
     const { open } = published;
     progress?.emit('building', 'Preparing the page runtime...');

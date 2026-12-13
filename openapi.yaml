@@ -597,7 +597,7 @@ components:
   schemas:
     RenderRequest:
       type: object
-      description: JSON render request. Provide either `code` (inline) or `template` (named/remote).
+      description: JSON render request. Provide `code` (inline), `template` (named/remote), or, on a socket server, `path` (a project on its disk).
       properties:
         code:
           type: string
@@ -612,6 +612,17 @@ components:
         template:
           type: string
           description: Template name (local) or remote ref (e.g. `github.com/org/repo/path`).
+        path:
+          type: object
+          required: [root, entryFile]
+          description: A project on the server's disk, rendered in place. Accepted only by a `facet serve --socket` server; a TCP server answers 400.
+          properties:
+            root:
+              type: string
+              description: Absolute path of the project folder.
+            entryFile:
+              type: string
+              description: The template's path inside `root`.
         data:
           type: object
           additionalProperties: true
@@ -939,6 +950,7 @@ components:
                 - AUTH_REQUIRED
                 - INVALID_REQUEST
                 - ARCHIVE_ERROR
+                - BROWSER_UNSUPPORTED
             message:
               type: string
             details:

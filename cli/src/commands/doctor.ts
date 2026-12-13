@@ -17,6 +17,7 @@ import { Logger } from '../utils/logger.js';
 import { resolvePackageManager } from '../utils/package-manager.js';
 import { resolveChromePath } from '../browser/chrome.js';
 import { inspectBrowserInstances } from '../browser/pool.js';
+import { inspectLocalServers } from '../server/local-server.js';
 import { VERSION } from '../version-generated.js';
 import { assetPath } from '../utils/assets.js';
 import { loadSharp } from '../utils/sharp.js';
@@ -54,6 +55,7 @@ const CHECK_REGISTRY: ReadonlyArray<readonly [string, CheckFn]> = [
   ['native-bindings', () => checkNativeBindings()],
   ['chromium', () => checkChromium()],
   ['browser-pool', () => checkBrowserPool()],
+  ['local-server', () => checkLocalServers()],
   ['git', () => checkGit()],
   ['tar', () => checkTar()],
   ['oxc-node', () => checkOxcNode()],
@@ -364,6 +366,28 @@ export async function checkBrowserPool(options: { cache?: string; now?: number }
   const message = `${instances.length} instance(s)${unhealthy ? `, ${unhealthy} unhealthy` : ''}\n    ${lines.join('\n    ')}`;
   return unhealthy
     ? { id, name, status: 'warn', message, hint: 'Run `facet browsers stop --all` to close them; the next render starts a fresh Chrome.' }
+    : { id, name, status: 'pass', message };
+}
+
+export async function checkLocalServers(options: { cache?: string; now?: number } = {}): Promise<CheckResult> {
+  const id = 'local-server';
+  const name = 'Local render servers';
+  const servers = await inspectLocalServers(options);
+  if (!servers.length) return { id, name, status: 'pass', message: 'none running; the next `facet pdf` starts one' };
+  const now = options.now ?? Date.now();
+  const lines = servers.map(({ record, idleMs, problems }) => {
+    const state = [
+      `Facet ${record.version}${record.version === VERSION ? '' : ' (not this CLI\'s)'}`,
+      `up ${Math.round((now - record.startedAt) / 60_000)}m`,
+      ...idleMs === undefined ? [] : [`idle ${Math.round(idleMs / 60_000)}m`],
+      record.socket,
+    ].join(', ');
+    return `pid ${record.pid} ${problems.length ? `✗ ${problems.join('; ')}` : 'ok'} — ${state}`;
+  });
+  const unhealthy = servers.filter(({ problems }) => problems.length).length;
+  const message = `${servers.length} server(s)${unhealthy ? `, ${unhealthy} unhealthy` : ''}\n    ${lines.join('\n    ')}`;
+  return unhealthy
+    ? { id, name, status: 'warn', message, hint: 'Run `facet server stop`; it clears servers that exited and lists any that still hold a pid.' }
     : { id, name, status: 'pass', message };
 }
 

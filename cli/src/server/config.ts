@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { renderCacheMaxBytes } from './render-cache.js';
 
 export interface S3Config {
@@ -14,6 +15,10 @@ export type PDFRenderer = 'node' | 'page-runtime';
 
 export interface ServerConfig {
   pdfRenderer?: PDFRenderer;
+  /** Serve only the render API on this Unix socket instead of a TCP port. */
+  socket?: string;
+  /** Stop after this long with no request in flight (socket mode). */
+  idleTimeoutMs?: number;
   theme?: string;
   themesDir?: string;
   port: number;
@@ -38,6 +43,8 @@ export interface ServerConfig {
 
 export interface ServerCLIFlags {
   pdfRenderer?: string;
+  socket?: string;
+  idleTimeout?: string | number;
   theme?: string;
   themesDir?: string;
   port?: string;
@@ -107,6 +114,14 @@ export function loadConfig(flags: ServerCLIFlags): ServerConfig {
     sandbox: flags.sandbox,
     skipModules: flags.skipModules ?? false,
   };
+  if (flags.socket) {
+    const conflicts = [config.apiKey && '--api-key', config.themesDir && '--themes-dir', (flags.s3Endpoint || flags.s3Bucket) && 'the S3 options'].filter(Boolean);
+    if (conflicts.length) throw new Error(`--socket serves the render API to the local user only; remove ${conflicts.join(', ')}`);
+    config.socket = resolve(flags.socket);
+    config.idleTimeoutMs = intOption(flags.idleTimeout, 900_000, 0, MAX_TIMEOUT_MS);
+  } else if (flags.idleTimeout !== undefined) {
+    throw new Error('--idle-timeout applies to --socket servers');
+  }
 
   const s3Endpoint = flags.s3Endpoint ?? process.env['FACET_S3_ENDPOINT'];
   const s3Bucket = flags.s3Bucket ?? process.env['FACET_S3_BUCKET'];

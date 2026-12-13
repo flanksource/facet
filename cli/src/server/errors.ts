@@ -7,7 +7,9 @@ export type ErrorCode =
   | 'QUEUE_FULL'
   | 'AUTH_REQUIRED'
   | 'INVALID_REQUEST'
-  | 'ARCHIVE_ERROR';
+  | 'ARCHIVE_ERROR'
+  /** The browser page runtime cannot render this template; the in-process Vite renderer can. */
+  | 'BROWSER_UNSUPPORTED';
 
 export class RenderError extends Error {
   constructor(

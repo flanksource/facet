@@ -60,7 +60,7 @@ describe('multi-size rendering', () => {
     const sizes = expandRenderSizes(['google-ads-300x2?0', 'linkedin-portrait']);
     const outputDir = join(workspace, `${mode}-${format}`);
     await renderSizes({ sizes, options: { ...base, outputDir }, render: async (options) => {
-      if (mode === 'server') await renderWithServer({ facetURL: server.url, format, options });
+      if (mode === 'server') await renderWithServer({ server: { url: server.url }, format, options });
       else await (format === 'png' ? generatePNG : generatePDF)(options);
     } });
     expect((await readdir(outputDir)).sort()).toEqual(targets.map(target => `campaign-${target.size}.${format}`).sort());

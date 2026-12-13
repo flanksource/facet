@@ -98,7 +98,7 @@ describe('Office CLI/library and render API', { timeout: 180000 }, () => {
 
   it.each(['docx', 'pptx'] as const)('renders uploaded projects to %s through the remote CLI path', async (format) => {
     const outputDir = join(scratch, `remote-${format}`);
-    await renderWithServer({ facetURL: server.url, format, options: { template: join(project, 'Report.tsx'), data: join(project, 'data.json'),
+    await renderWithServer({ server: { url: server.url }, format, options: { template: join(project, 'Report.tsx'), data: join(project, 'data.json'),
       outputDir, outputName: 'remote-office', outputNameField: 'name', validate: true, verbose: false } });
     await assertArtifact(await readFile(join(outputDir, `remote-office.${format}`)), format, 'Quarterly review');
   });
