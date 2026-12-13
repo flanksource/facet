@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { writePublishedRuntime } from '../../test/fixtures/published-runtime.js';
-import { clearDefaultRuntime, openDefaultRuntime, readDefaultRuntime, setDefaultRuntime } from './default.js';
+import { clearDefaultRuntime, inspectDefaultRuntimes, openDefaultRuntime, readDefaultRuntime, setDefaultRuntime } from './default.js';
 import { clicky, facet } from './layers.js';
 import { publishNamedRuntime } from './named.js';
 
@@ -101,5 +101,52 @@ describe('cache default runtimes', () => {
     writeFileSync(join(cache, 'defaults', 'facet.json'), JSON.stringify({ schema: 1, mode: 'copy', name: 'facet' }));
 
     expect(() => readDefaultRuntime('facet', cache)).toThrow(`Invalid Facet runtime default at ${join(cache, 'defaults', 'facet.json')}`);
+  });
+
+  it('reports a pointer that is not JSON as invalid, naming the fix', () => {
+    mkdirSync(join(cache, 'defaults'), { recursive: true });
+    writeFileSync(join(cache, 'defaults', 'facet.json'), '{');
+
+    expect(() => readDefaultRuntime('facet', cache)).toThrow(/^Invalid Facet runtime default at .*facet\.json.*; remove it with facet runtime default --clear facet$/);
+  });
+});
+
+describe('inspectDefaultRuntimes', () => {
+  it('reports nothing when no default is set', async () => {
+    expect(await inspectDefaultRuntimes(cache)).toEqual([]);
+  });
+
+  it('reports an installed default by selector and a linked default with its checkout store and resolved build', async () => {
+    const installed = await publish({ cache, name: 'clicky-ui', version: '1.4.0', libraries: [clicky] });
+    await setDefaultRuntime({ source: 'clicky-ui', cache });
+    const { root } = await checkout('facet-checkout', facet, '3.0.0');
+    await setDefaultRuntime({ source: root, link: true, cache });
+    const rebuilt = await publish({ cache: join(root, '.tmp/facet-runtime'), name: 'facet', version: '3.0.0', libraries: [facet] });
+
+    expect(await inspectDefaultRuntimes(cache)).toEqual([
+      { library: 'facet', mode: 'link', selector: 'facet@3.0.0', root: rebuilt.root, cache: join(root, '.tmp/facet-runtime') },
+      { library: 'clicky-ui', mode: 'install', selector: 'clicky-ui@1.4.0', root: installed.root },
+    ]);
+  });
+
+  it('reports a default whose build is gone as an error naming how to clear it', async () => {
+    const { root } = await checkout('facet-checkout', facet, '3.0.0');
+    await setDefaultRuntime({ source: root, link: true, cache });
+    rmSync(join(root, '.tmp'), { recursive: true });
+
+    expect(await inspectDefaultRuntimes(cache)).toEqual([
+      { library: 'facet', error: expect.stringMatching(/^Cache default facet cannot be opened: .*; run facet runtime default --clear facet$/) },
+    ]);
+  });
+
+  it('reports an invalid pointer as an error naming how to clear it, and still reports the other library', async () => {
+    const installed = await publish({ cache, name: 'clicky-ui', version: '1.4.0', libraries: [clicky] });
+    await setDefaultRuntime({ source: 'clicky-ui', cache });
+    writeFileSync(join(cache, 'defaults', 'facet.json'), JSON.stringify({ schema: 1, mode: 'copy', name: 'facet' }));
+
+    expect(await inspectDefaultRuntimes(cache)).toEqual([
+      { library: 'facet', error: expect.stringContaining('facet runtime default --clear facet') },
+      { library: 'clicky-ui', mode: 'install', selector: 'clicky-ui@1.4.0', root: installed.root },
+    ]);
   });
 });

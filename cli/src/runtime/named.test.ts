@@ -43,7 +43,7 @@ describe('named runtimes', () => {
     expect(empty.stderr).toContain('facet runtime build [project-dir]');
 
     const json = await listRuntimes('--json');
-    expect(JSON.parse(json.stdout)).toEqual([]);
+    expect(JSON.parse(json.stdout)).toEqual({ runtimes: [], defaults: [] });
     expect(json.stderr).not.toContain('facet runtime build [project-dir]');
   });
 
@@ -53,9 +53,10 @@ describe('named runtimes', () => {
 
     expect((await listRuntimes()).stdout.split('\n')[1]?.split(/ {2,}/)).toEqual([selector, build.builtAt, 'Unknown']);
     expect((await listRuntimes('--selectors')).stdout).toBe(`${selector}\n`);
-    expect(JSON.parse((await listRuntimes('--json')).stdout)).toEqual([
-      { selector, name, version, builtAt: build.builtAt, path: build.root },
-    ]);
+    expect(JSON.parse((await listRuntimes('--json')).stdout)).toEqual({
+      runtimes: [{ selector, name, version, builtAt: build.builtAt, path: build.root }],
+      defaults: [],
+    });
   });
 
   it('records the project commit and dirty state at build time', async () => {
@@ -76,9 +77,10 @@ describe('named runtimes', () => {
 
     const selector = `${name}@${version}`;
     expect((await listRuntimes()).stdout.split('\n')[1]?.split(/ {2,}/)).toEqual([selector, build.builtAt, `${commit.slice(0, 12)} (dirty)`]);
-    expect(JSON.parse((await listRuntimes('--json')).stdout)).toEqual([
-      { selector, name, version, builtAt: build.builtAt, path: build.root, git: { commit, dirty: true } },
-    ]);
+    expect(JSON.parse((await listRuntimes('--json')).stdout)).toEqual({
+      runtimes: [{ selector, name, version, builtAt: build.builtAt, path: build.root, git: { commit, dirty: true } }],
+      defaults: [],
+    });
     const runtime = await openNamedRuntime({ cache, selector: build.root });
     try { expect(runtime.git).toEqual({ commit, dirty: true }); }
     finally { runtime.close(); }

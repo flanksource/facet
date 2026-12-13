@@ -25,11 +25,14 @@ const pointerPath = (name: RuntimeLibraryName, cache: string) => join(cache, 'de
 export function readDefaultRuntime(name: RuntimeLibraryName, cache = sharedRuntimeCacheRoot()): DefaultPointer | undefined {
   const path = pointerPath(name, cache);
   if (!existsSync(path)) return undefined;
-  const pointer = JSON.parse(readFileSync(path, 'utf8')) as DefaultPointer;
+  const invalid = (reason: string) => new Error(`Invalid Facet runtime default at ${path}${reason}; remove it with facet runtime default --clear ${name}`);
+  let pointer: DefaultPointer;
+  try { pointer = JSON.parse(readFileSync(path, 'utf8')) as DefaultPointer; }
+  catch (error) { throw invalid(` (${error instanceof Error ? error.message : String(error)})`); }
   const valid = pointer?.schema === 1 && pointer.name === name && typeof pointer.setAt === 'string' && (
     pointer.mode === 'install' ? typeof pointer.version === 'string' && typeof pointer.id === 'string'
       : pointer.mode === 'link' && typeof pointer.cache === 'string' && pointer.cache.startsWith('/'));
-  if (!valid) throw new Error(`Invalid Facet runtime default at ${path}; remove it with facet runtime default --clear ${name}`);
+  if (!valid) throw invalid('');
   return pointer;
 }
 
@@ -51,9 +54,30 @@ export function clearDefaultRuntime(name: RuntimeLibraryName, cache = sharedRunt
 }
 
 /** Opens the build a pointer names, holding a lease on it until `close`. */
-export function openDefaultRuntime(pointer: DefaultPointer, cache = sharedRuntimeCacheRoot()): Promise<NamedRuntime & { close(): void }> {
+export async function openDefaultRuntime(pointer: DefaultPointer, cache = sharedRuntimeCacheRoot()): Promise<NamedRuntime & { close(): void }> {
   if (pointer.mode === 'link') return openNamedRuntime({ cache: pointer.cache, selector: pointer.name });
   return openNamedRuntime({ cache, selector: join(realpathSync(join(cache, 'named-runtimes')), pointer.name, pointer.version, pointer.id) });
+}
+
+export type DefaultRuntimeReport =
+  | { library: RuntimeLibraryName; mode: DefaultPointer['mode']; selector: string; root: string; /** The checkout store a linked default follows. */ cache?: string }
+  | { library: RuntimeLibraryName; error: string };
+
+/** What each library's cache default resolves to now; a default that cannot be read or opened is reported with its error, not skipped. */
+export async function inspectDefaultRuntimes(cache = sharedRuntimeCacheRoot()): Promise<DefaultRuntimeReport[]> {
+  const reports: DefaultRuntimeReport[] = [];
+  for (const library of Object.keys(runtimeLibraryPackages) as RuntimeLibraryName[]) {
+    try {
+      const pointer = readDefaultRuntime(library, cache);
+      if (!pointer) continue;
+      const runtime = await openDefaultRuntime(pointer, cache).catch((error: unknown) => {
+        throw new Error(`Cache default ${library} cannot be opened: ${error instanceof Error ? error.message : String(error)}; run facet runtime default --clear ${library}`);
+      });
+      try { reports.push({ library, mode: pointer.mode, selector: `${runtime.name}@${runtime.version}`, root: runtime.root, ...pointer.mode === 'link' && { cache: pointer.cache } }); }
+      finally { runtime.close(); }
+    } catch (error) { reports.push({ library, error: error instanceof Error ? error.message : String(error) }); }
+  }
+  return reports;
 }
 
 function assertProvides(runtime: NamedRuntime, name: RuntimeLibraryName): void {

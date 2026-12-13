@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compare, satisfies, valid } from 'semver';
+import { compare, lt, satisfies, valid } from 'semver';
 import { RUNTIME_CONTRACT } from './contract.js';
-import { openDefaultRuntime, readDefaultRuntime, runtimeLibraryPackages, type RuntimeLibraryName } from './default.js';
+import { openDefaultRuntime, readDefaultRuntime, runtimeLibraryPackages, type DefaultPointer, type RuntimeLibraryName } from './default.js';
 import { installedRuntime } from './installed.js';
 import { clicky, facet, readRuntimeLayers } from './layers.js';
 import { listNamedRuntimes, openNamedRuntime, type NamedRuntime } from './named.js';
@@ -80,6 +80,14 @@ const unmet = (library: RuntimeLibraryName, version: string, requirement?: Requi
   ? `${runtimeLibraryPackages[library]}@${version} does not satisfy ${requirement.by}'s peer range ${requirement.range}`
   : undefined;
 
+/** A default is honoured even when older than the bundled runtime, since a checkout may deliberately be behind; the render says so. */
+function olderDefaultNotice(options: { library: RuntimeLibraryName; version: string; bundledVersion: string; pointer: DefaultPointer }): string {
+  const { library, version, bundledVersion, pointer } = options;
+  const name = runtimeLibraryPackages[library];
+  const fix = pointer.mode === 'link' ? 'rebuild the checkout so it publishes a newer one into that store' : 'install a newer one with facet runtime default <checkout|facet@version>';
+  return `Cache default ${name}@${version} (${pointer.mode === 'link' ? `linked, ${pointer.cache}` : 'installed'}) is older than the bundled ${name}@${bundledVersion}; run facet runtime default --clear ${library} to use the bundled runtime, or ${fix}`;
+}
+
 /**
  * Picks the runtime for one library: its cache default when that is compatible and satisfies the
  * requirement; otherwise the highest version among the shared store's compatible builds and the bundled
@@ -94,6 +102,7 @@ async function pickLibrary(options: { library: RuntimeLibraryName; requirement?:
     if (problem) throw new Error(`Selected runtime ${runtime.name}@${runtime.version}: ${problem}`);
     return { library, version, root: runtime.root, source: 'selected', runtime };
   }
+  const bundledVersion = providedVersion({ root: bundled }, library);
   const pointer = readDefaultRuntime(library, cache);
   if (pointer) {
     try {
@@ -101,12 +110,12 @@ async function pickLibrary(options: { library: RuntimeLibraryName; requirement?:
       const version = providedVersion(runtime, library);
       const problem = unmet(library, version, requirement);
       if (problem) throw new Error(problem);
+      if (lt(version, bundledVersion)) notices.push(olderDefaultNotice({ library, version, bundledVersion, pointer }));
       return { library, version, root: runtime.root, source: 'default', mode: pointer.mode, runtime };
     } catch (error) {
       notices.push(`Cache default ${library} skipped: ${message(error)}; run facet runtime default --clear ${library} to stop using it`);
     }
   }
-  const bundledVersion = providedVersion({ root: bundled }, library);
   const candidates = [
     { version: bundledVersion, bundled: true, selector: '' },
     ...listNamedRuntimes(cache, () => undefined).filter(build => build.name === library && valid(build.version)).map(build => ({ version: build.version, bundled: false, selector: build.root })),
@@ -229,7 +238,7 @@ export async function resolveRuntimeChain(options?: { cache?: string; bundled?: 
 export function registeredProjectRuntimes(dependencies: Record<string, string>, cache = sharedRuntimeCacheRoot()): string[] {
   const builds = listNamedRuntimes(cache, () => undefined);
   return Object.entries(dependencies).flatMap(([name, range]) => {
-    const match = builds.filter(build => build.name === name && valid(build.version) && satisfies(build.version, range, { includePrerelease: true }))
+    const match = builds.filter(build => build.name === name && valid(build.version) && satisfies(build.version, range))
       .sort((a, b) => compare(b.version, a.version))[0];
     return match ? [match.root] : [];
   });

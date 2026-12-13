@@ -47,9 +47,10 @@ describe('runtime links', () => {
   it('surfaces links in the JSON and text listings', async () => {
     const links = [link()];
     const build = await publish(links);
-    expect(JSON.parse((await listRuntimes('--json')).stdout)).toEqual([
-      { selector: `${name}@${version}`, name, version, builtAt: build.builtAt, path: build.root, links },
-    ]);
+    expect(JSON.parse((await listRuntimes('--json')).stdout)).toEqual({
+      runtimes: [{ selector: `${name}@${version}`, name, version, builtAt: build.builtAt, path: build.root, links }],
+      defaults: [],
+    });
     expect((await listRuntimes()).stdout.split('\n').slice(1, 3).map(line => line.trim())).toEqual([
       expect.stringMatching(/^facet-link@0\.1\.77 /),
       `link clicky-ui  @flanksource/clicky-ui  ${checkout}  ${join(checkout, 'dist/runtime/link.json')}`,
