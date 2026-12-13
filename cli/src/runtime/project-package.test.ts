@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { installProjectPackage } from './project-package.js';
+import { installProjectPackage, packDirectory } from './project-package.js';
 
 let scratch: string;
 beforeEach(() => {
@@ -24,6 +24,26 @@ function project(manifest: object = {}) {
   write(join(source, 'src/private.ts'), 'not published');
   return source;
 }
+
+describe('packDirectory', () => {
+  it('packs a project whose file listing is larger than the default child-process output buffer', async () => {
+    const source = project();
+    const listed = 'x'.repeat(200);
+    for (let index = 0; index < 6000; index++) write(join(source, 'dist', `${listed}-${index}.mjs`), '');
+    const target = join(scratch, 'big.tgz');
+
+    await packDirectory(source, target);
+
+    expect(existsSync(target)).toBe(true);
+  }, 120_000);
+
+  it('fails with the last of pnpm\'s output when the project cannot be packed', async () => {
+    const source = join(scratch, 'not-a-project');
+    write(join(source, 'package.json'), '{ not json');
+
+    await expect(packDirectory(source, join(scratch, 'none.tgz'))).rejects.toThrow(/pnpm pack failed in .*not-a-project \(exit [1-9]\d*\): .*\S/);
+  });
+});
 
 describe('installProjectPackage', () => {
   it('unpacks what the project publishes as its package in node_modules, at the version the runtime is built as', async () => {

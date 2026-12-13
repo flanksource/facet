@@ -62,7 +62,11 @@ export function readLockObservation(path: string): LockObservation | undefined {
   finally { closeSync(fd); }
 }
 
-const lockOwner = (observation: LockObservation) => /^\d+$/.test(observation.content) && Number(observation.content) > 0 ? Number(observation.content) : undefined;
+/** The owner a lock names: a bare pid, or `{"pid":N}` as releases before the shared lock wrote it, whose installs may still be running. */
+const lockOwner = (observation: LockObservation) => {
+  const pid = Number(/^(\d+)$|^\{\s*"pid"\s*:\s*(\d+)\s*\}$/.exec(observation.content)?.slice(1).find(Boolean));
+  return pid > 0 ? pid : undefined;
+};
 
 /** A lock is stale when its owner exited, or when it names no owner and is older than the grace period. */
 function lockIsStale(observation: LockObservation): boolean {

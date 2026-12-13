@@ -80,6 +80,23 @@ describe('withFileLock', () => {
     expect(existsSync(lock)).toBe(true);
   });
 
+  describe('a lock written by a release that recorded its owner as {"pid":N}', () => {
+    const legacy = (pid: number) => { writeFileSync(lock, JSON.stringify({ pid })); ageLock(lock, 60_000); };
+
+    it('waits for its live owner even after the unowned-lock grace period', async () => {
+      legacy(process.pid);
+
+      await expect(withFileLock(lock, () => 'ran', { timeoutMs: 200 })).rejects.toThrow(`held by pid ${process.pid}`);
+      expect(existsSync(lock)).toBe(true);
+    });
+
+    it('takes it over once its owner exited', async () => {
+      legacy(deadPid());
+
+      expect(await withFileLock(lock, () => 'ran', { timeoutMs: 500 })).toBe('ran');
+    });
+  });
+
   it('waits for a live owner until the timeout', async () => {
     writeFileSync(lock, String(process.pid));
 

@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { Range, validRange } from 'semver';
+import { compare, Range, SemVer, validRange } from 'semver';
 import { snapshotPackageManifest } from '../builders/consumer-dependencies.js';
 import { assetPath } from '../utils/assets.js';
 import type { RuntimeBuildProgress } from './build-progress.js';
@@ -124,10 +124,35 @@ function alternativesOf(library: string, range: string): Conjunction[] {
   return distinct(new Range(range, { includePrerelease: true }).set.map(comparators => [...new Set(comparators.map(comparator => comparator.value).filter(Boolean))].sort()));
 }
 
+interface Bound { version: SemVer; inclusive: boolean }
+
+/**
+ * A conjunction reduced to its tightest lower and upper bound, or undefined when no version lies between
+ * them. Comparators `>=1.0.0 >=1.2.0 <3.0.0 <2.0.0-0` become `>=1.2.0 <2.0.0-0`, so a conjunction that
+ * joins two majors is discarded instead of kept, and the ones kept never grow past two comparators.
+ */
+function tighten(conjunction: Conjunction): Conjunction | undefined {
+  let lower: Bound | undefined;
+  let upper: Bound | undefined;
+  for (const comparator of conjunction) {
+    const [, operator = '', text = ''] = /^(>=|<=|>|<|=)?(.+)$/.exec(comparator) ?? [];
+    const bound = { version: new SemVer(text, { includePrerelease: true }), inclusive: operator !== '>' && operator !== '<' };
+    const order = (against: Bound | undefined) => against ? compare(bound.version, against.version) : 0;
+    if (!operator.startsWith('<') && (!lower || order(lower) > 0 || (order(lower) === 0 && !bound.inclusive))) lower = bound;
+    if (!operator.startsWith('>') && (!upper || order(upper) < 0 || (order(upper) === 0 && !bound.inclusive))) upper = bound;
+  }
+  if (lower && upper) {
+    const order = compare(lower.version, upper.version);
+    if (order > 0 || (order === 0 && !(lower.inclusive && upper.inclusive))) return undefined;
+  }
+  return [lower && `${lower.inclusive ? '>=' : '>'}${lower.version.version}`, upper && `${upper.inclusive ? '<=' : '<'}${upper.version.version}`].filter(bound => bound !== undefined);
+}
+
 /**
  * A range every one of `ranges` accepts. A semver range has no parentheses, so each range's `||`
- * alternatives are distributed over the others: `(a || b)` and `c` become `a c || b c`. Repeated ranges
- * and repeated intermediate conjunctions are dropped, so the expansion is bounded by the distinct ones.
+ * alternatives are distributed over the others: `(a || b)` and `c` become `a c || b c`. Each conjunction is
+ * tightened as it is joined and one no version satisfies is discarded, and repeated ones are dropped, so
+ * the expansion holds only the alternatives that can match rather than every combination of them.
  */
 function intersectRanges(library: string, ranges: string[]): string {
   const distinctRanges = new Map(ranges.map(range => {
@@ -136,9 +161,13 @@ function intersectRanges(library: string, ranges: string[]): string {
   }));
   if (distinctRanges.size === 1) return ranges[0]!;
   const combinations = [...distinctRanges.values()].reduce<Conjunction[]>(
-    (all, choices) => distinct(all.flatMap(prefix => choices.map(choice => [...new Set([...prefix, ...choice])].sort()))),
+    (all, choices) => distinct(all.flatMap(prefix => choices.flatMap(choice => {
+      const joined = tighten([...prefix, ...choice]);
+      return joined ? [joined] : [];
+    }))),
     [[]],
   );
+  if (!combinations.length) throw new Error(`No ${library} version satisfies every declared range: ${ranges.join(', ')}`);
   return combinations.map(conjunction => conjunction.join(' ') || '*').join(' || ');
 }
 
@@ -194,12 +223,14 @@ export async function buildProjectRuntime(options: { project: string; version?: 
     const requested = { name: pkg.name, version, private: true, type: 'module', packageManager: manifest.packageManager, dependencies: { ...pkg.dependencies }, pnpm: pkg.pnpm, overrides: pkg.overrides, resolutions: pkg.resolutions };
     const install = unpackLayerManifest(requested, inherited, progress.detail);
     const extras = Object.keys(install.dependencies as Record<string, string>);
-    if (!extras.length) throw new Error(`${selector} declares no dependencies beyond what ${chain.label} provides; there is nothing to build`);
     await snapshotLocalSpecs({ root, manifest: install, progress });
     writeFileSync(join(root, 'package.json'), JSON.stringify(install));
     return withNpmrc({ root, project, run: async npmrc => {
-      progress.stage('install', `Installing ${extras.length} project dependencies`);
-      await installModules(root, { progress: progress.output, autoInstallPeers: false });
+      // A project whose dependencies the chain provides still has its own package to add to the runtime.
+      if (extras.length) {
+        progress.stage('install', `Installing ${extras.length} project dependencies`);
+        await installModules(root, { progress: progress.output, autoInstallPeers: false });
+      } else progress.detail(`${chain.label} provides every dependency of ${selector}`);
       rmSync(join(root, 'package-snapshots'), { recursive: true, force: true });
       requires = projectRequirements(pkg, extras.map(dependency => JSON.parse(readFileSync(join(root, 'node_modules', dependency, 'package.json'), 'utf8')) as ProjectPackage));
       checkRequirements({ name, version, requires }, chain.links);
