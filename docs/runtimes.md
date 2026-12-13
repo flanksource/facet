@@ -71,6 +71,8 @@ facet browsers stop --all     # close every instance once its renders finish
 FACET_BROWSER_POOL=off facet pdf Report.tsx   # a private Chrome for this command only
 ```
 
+Each render logs which Chrome it uses, for example `Browser: Chrome/158.0.8127.108 (/Applications/Google Chrome.app/…), pooled pid 72246, reused, up 20m`; a new instance says `started`. `facet doctor` probes every pooled instance without taking a lease, under "Pooled browsers": its Chrome version, age, leases, open pages and DevTools socket. It warns when a process has exited, its pid now belongs to another process, the DevTools socket does not answer or answers as another browser, a render exited without releasing its lease, or a retired instance is still running with no render holding it. `facet browsers stop --all` closes such instances.
+
 ## Cache defaults
 
 A render takes Facet and Clicky UI each from one runtime, and composes their import maps when it loads them. By default both come from the runtime shipped with the CLI. A cache default replaces it for one library, whatever its Facet or Clicky UI version, as long as it was built for the same runtime contract, platform and Node ABI as the CLI. A CLI installed from npm therefore renders with a newer or locally built library without being reinstalled.

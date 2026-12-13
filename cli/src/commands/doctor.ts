@@ -16,6 +16,7 @@ import semver from 'semver';
 import { Logger } from '../utils/logger.js';
 import { resolvePackageManager } from '../utils/package-manager.js';
 import { resolveChromePath } from '../browser/chrome.js';
+import { inspectBrowserInstances } from '../browser/pool.js';
 import { VERSION } from '../version-generated.js';
 import { assetPath } from '../utils/assets.js';
 import { loadSharp } from '../utils/sharp.js';
@@ -52,6 +53,7 @@ const CHECK_REGISTRY: ReadonlyArray<readonly [string, CheckFn]> = [
   ['pnpm', (root) => checkPnpm(root)],
   ['native-bindings', () => checkNativeBindings()],
   ['chromium', () => checkChromium()],
+  ['browser-pool', () => checkBrowserPool()],
   ['git', () => checkGit()],
   ['tar', () => checkTar()],
   ['oxc-node', () => checkOxcNode()],
@@ -342,6 +344,28 @@ function checkChromium(): CheckResult {
   };
 }
 
+
+export async function checkBrowserPool(options: { cache?: string; now?: number } = {}): Promise<CheckResult> {
+  const id = 'browser-pool';
+  const name = 'Pooled browsers';
+  const instances = await inspectBrowserInstances(options);
+  if (!instances.length) return { id, name, status: 'pass', message: 'none running; the next render starts one' };
+  const lines = instances.map(({ instance, version, pages, expired, problems }) => {
+    const state = [
+      version ?? 'version unknown',
+      `up ${Math.round(instance.ageMs / 60_000)}m${expired ? ' (due for recycling)' : ''}`,
+      `${instance.leases} lease(s)`,
+      ...pages === undefined ? [] : [`${pages} open page(s)`],
+      `DevTools ${new URL(instance.wsEndpoint).host}`,
+    ].join(', ');
+    return `pid ${instance.pid} ${problems.length ? `✗ ${problems.join('; ')}` : 'ok'} — ${state}`;
+  });
+  const unhealthy = instances.filter(({ problems }) => problems.length).length;
+  const message = `${instances.length} instance(s)${unhealthy ? `, ${unhealthy} unhealthy` : ''}\n    ${lines.join('\n    ')}`;
+  return unhealthy
+    ? { id, name, status: 'warn', message, hint: 'Run `facet browsers stop --all` to close them; the next render starts a fresh Chrome.' }
+    : { id, name, status: 'pass', message };
+}
 
 function checkFacetVersionAlignment(consumerRoot: string): CheckResult {
   const consumerPkg = join(consumerRoot, 'package.json');

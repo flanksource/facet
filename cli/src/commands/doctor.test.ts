@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { runDoctor, preflight, PreflightError } from './doctor.js';
+import { spawnSync } from 'node:child_process';
+import { createServer, type AddressInfo } from 'node:net';
+import { browsersRoot } from '../browser/pool.js';
+import { runDoctor, preflight, PreflightError, checkBrowserPool } from './doctor.js';
 
 let consumerRoot: string;
 let savedStdoutWrite: typeof process.stdout.write;
@@ -37,6 +40,7 @@ describe('runDoctor JSON contract', () => {
       'pnpm',
       'native-bindings',
       'chromium',
+      'browser-pool',
       'git',
       'tar',
       'oxc-node',
@@ -130,5 +134,40 @@ describe('preflight', () => {
     expect(message).toContain('facet doctor');
     // A passing check must not appear in the failure list.
     expect(message).not.toContain('pnpm message');
+  });
+});
+
+describe('checkBrowserPool', () => {
+  const plant = (cache: string, pid: number, port: number) => {
+    const root = join(browsersRoot(cache), 'planted', 'instances', 'a');
+    mkdirSync(join(root, 'profile'), { recursive: true });
+    writeFileSync(join(root, 'instance.json'), JSON.stringify({ schema: 1, id: 'a', pid, wsEndpoint: `ws://127.0.0.1:${port}/devtools/browser/a`, chromePath: '/opt/chrome', sandbox: false, startedAt: new Date().toISOString() }));
+  };
+  const closedPort = async () => {
+    const server = createServer();
+    await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening));
+    const { port } = server.address() as AddressInfo;
+    await new Promise(closed => server.close(closed));
+    return port;
+  };
+  const exited = () => spawnSync(process.execPath, ['-e', '0']).pid;
+
+  it('passes when no pooled Chrome is running', async () => {
+    expect(await checkBrowserPool({ cache: consumerRoot })).toMatchObject({ status: 'pass', message: 'none running; the next render starts one' });
+  });
+
+  it('warns about an unhealthy instance, naming its pid, its problems and how to close it', async () => {
+    const pid = exited();
+    const port = await closedPort();
+    plant(consumerRoot, pid, port);
+
+    const result = await checkBrowserPool({ cache: consumerRoot });
+
+    expect({ status: result.status, first: result.message.split('\n')[0], instance: result.message.split('\n')[1]?.trim(), hint: result.hint }).toEqual({
+      status: 'warn',
+      first: '1 instance(s), 1 unhealthy',
+      instance: `pid ${pid} ✗ process has exited; DevTools socket 127.0.0.1:${port} is not answering (ECONNREFUSED) — version unknown, up 0m, 0 lease(s), DevTools 127.0.0.1:${port}`,
+      hint: 'Run `facet browsers stop --all` to close them; the next render starts a fresh Chrome.',
+    });
   });
 });
