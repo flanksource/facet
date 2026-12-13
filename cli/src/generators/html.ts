@@ -131,6 +131,7 @@ export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiv
     const combinedHTML = await renderBrowserHTML({
       html: combineHTMLAndCSS(htmlWithoutCSS, cascadeOrder(['components', 'facet', ...(options.theme && options.theme !== 'facet' ? [options.theme] : [])]) + '\n' + generatedCSS + '\n' + buildResult.css),
       layout,
+      logger,
     });
     const scopedHTML = options.cssScope
       ? scopeHTML(combinedHTML, { scopeClass: options.cssScope })

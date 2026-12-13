@@ -5,12 +5,14 @@ import { join, resolve } from 'node:path';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processAlive } from '../utils/file-lease.js';
+import { Logger } from '../utils/logger.js';
+import { requireChromePath } from './chrome.js';
 import { acquireBrowser, browsersRoot, listBrowserInstances, stopBrowserInstances, type BrowserInstance } from './pool.js';
 
 // Pass-through wrappers so a test can make one scan read fail the way a concurrent removal would.
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  return { ...actual, readFileSync: vi.fn(actual.readFileSync), readdirSync: vi.fn(actual.readdirSync) };
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync), readdirSync: vi.fn(actual.readdirSync), writeFileSync: vi.fn(actual.writeFileSync) };
 });
 const actualFs = await vi.importActual<typeof import('node:fs')>('node:fs');
 
@@ -26,6 +28,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.mocked(readFileSync).mockReset();
   vi.mocked(readdirSync).mockReset();
+  vi.mocked(writeFileSync).mockReset();
   vi.unstubAllEnvs();
   for (const child of children.splice(0)) child.kill('SIGKILL');
   for (const socket of sockets.splice(0)) socket.destroy();
@@ -93,6 +96,22 @@ describe('acquireBrowser', () => {
     await second.close();
 
     expect({ afterRelease, reused }).toEqual({ afterRelease: { alive: true, leases: 0 }, reused: [pid] });
+  });
+
+  it('logs the Chrome version and binary, and whether the pooled instance was started or reused', async () => {
+    const lines: string[] = [];
+    const logger = new Logger();
+    vi.spyOn(logger, 'info').mockImplementation(message => { lines.push(message); });
+
+    await (await acquireBrowser({ cache, logger })).close();
+    await (await acquireBrowser({ cache, logger })).close();
+
+    const [pid] = pids();
+    const browser = /^Browser: (?:Headless)?Chrome\/[\d.]+ \((.+)\), pooled pid (\d+), (started|reused, up \d+m)$/;
+    expect(lines.map(line => browser.exec(line)?.slice(1) ?? line)).toEqual([
+      [requireChromePath(), String(pid), 'started'],
+      [requireChromePath(), String(pid), 'reused, up 0m'],
+    ]);
   });
 
   it('releases a render that closed the browser contexts it created itself', async () => {
@@ -245,6 +264,35 @@ describe('acquireBrowser', () => {
     await browser.close();
 
     expect({ alive: processAlive(instance!.pid), instances: pids().length }).toEqual({ alive: false, instances: 0 });
+  });
+
+  it('disconnects and releases the lease when the retirement marker cannot be written after a context failed to close, and reports both failures', async () => {
+    const connect = puppeteer.connect.bind(puppeteer);
+    let connected: Browser | undefined;
+    vi.spyOn(puppeteer, 'connect').mockImplementationOnce(async options => (connected = await connect(options)));
+    const browser = await acquireBrowser({ cache });
+    const stuck = await browser.createBrowserContext();
+    vi.spyOn(stuck, 'close').mockRejectedValueOnce(new Error('context gone'));
+    vi.mocked(writeFileSync).mockImplementationOnce(() => { throw new Error('EROFS: read-only file system'); });
+
+    const failure = await browser.close().then(() => undefined, (error: unknown) => error);
+
+    expect({ failures: (failure as AggregateError).errors.map((error: Error) => error.message), leases: listBrowserInstances(cache)[0]?.leases, connected: connected!.connected })
+      .toEqual({ failures: ['context gone', 'EROFS: read-only file system'], leases: 0, connected: false });
+  });
+
+  it('disconnects and releases the lease when the retirement marker cannot be written after the connection dropped, and reports that failure', async () => {
+    const connect = puppeteer.connect.bind(puppeteer);
+    let connected: Browser | undefined;
+    vi.spyOn(puppeteer, 'connect').mockImplementationOnce(async options => (connected = await connect(options)));
+    const browser = await acquireBrowser({ cache });
+    await browser.createBrowserContext();
+    await connected!.disconnect();
+    vi.mocked(writeFileSync).mockImplementationOnce(() => { throw new Error('EROFS: read-only file system'); });
+
+    await expect(browser.close()).rejects.toThrow('EROFS: read-only file system');
+
+    expect({ leases: listBrowserInstances(cache)[0]?.leases, connected: connected!.connected }).toEqual({ leases: 0, connected: false });
   });
 
   it('replaces an unresponsive instance without signalling a process that is not that Chrome', async () => {
