@@ -270,18 +270,21 @@ function privateBrowser(browser: Browser): HeldBrowser {
  */
 export async function acquireBrowser(options: PoolOptions = {}): Promise<HeldBrowser> {
   const { sandbox = false, logger, maxAgeMs = browserMaxAgeMs, now = Date.now } = options;
-  if (process.env.FACET_BROWSER_POOL === 'off') return privateBrowser(await launchBrowser({ sandbox }));
   const chromePath = requireChromePath();
+  if (process.env.FACET_BROWSER_POOL === 'off') {
+    const browser = await launchBrowser({ sandbox });
+    logger?.info(`Browser: ${await browser.version()} (${chromePath}), started a private instance because FACET_BROWSER_POOL=off`);
+    return privateBrowser(browser);
+  }
   const cache = options.cache ?? sharedRuntimeCacheRoot();
   const pool = await poolRoot(cache, chromePath, sandbox);
   await closeOtherIdlePools({ cache, current: pool, logger });
   const lock = join(pool, '.lock');
   for (let attempt = 0; ; attempt++) {
-    const { instance, release } = await withFileLock(lock, async () => {
-      const reusable = await reap(pool, { now: now(), maxAgeMs, logger });
-      const instance = reusable.sort((a, b) => a.ageMs - b.ageMs)[0]
-        ?? await launchInstance(pool, { chromePath, sandbox, now: now(), logger });
-      return { instance, release: takeLease(join(instance.root, 'leases')) };
+    const { instance, release, started } = await withFileLock(lock, async () => {
+      const reusable = (await reap(pool, { now: now(), maxAgeMs, logger })).sort((a, b) => a.ageMs - b.ageMs)[0];
+      const instance = reusable ?? await launchInstance(pool, { chromePath, sandbox, now: now(), logger });
+      return { instance, release: takeLease(join(instance.root, 'leases')), started: !reusable };
     }, { timeoutMs: lockTimeoutMs });
     let browser: Browser;
     try { browser = await puppeteer.connect({ browserWSEndpoint: instance.wsEndpoint }); }
@@ -296,6 +299,10 @@ export async function acquireBrowser(options: PoolOptions = {}): Promise<HeldBro
       }, { timeoutMs: lockTimeoutMs });
       if (!replaced) throw new Error(`Could not connect to pooled Chrome ${instance.pid} at ${instance.wsEndpoint}; not replacing it because another render holds it`, { cause: error });
       continue;
+    }
+    if (logger) {
+      const how = started ? 'started' : `reused, up ${Math.round(instance.ageMs / 60_000)}m`;
+      logger.info(`Browser: ${await browser.version()} (${chromePath}), pooled pid ${instance.pid}, ${how}`);
     }
     return leasedBrowser({ browser, instance, release, lock, maxAgeMs, now, logger });
   }
@@ -326,14 +333,18 @@ async function leasedBrowser(options: {
       // that stays open in Chrome would accumulate in a reused instance, so the instance is retired instead.
       const open = contexts.filter(created => !created.closed).reverse();
       const failures: unknown[] = [];
+      // A marker that cannot be written must not keep the connection open or the lease held: it is reported with the other failures.
+      const retire = (reason: string) => {
+        try { retireInstance(instance, reason); } catch (error) { failures.push(error); }
+      };
       if (open.length && !browser.connected) {
         logger?.warn(`Lost the connection to pooled Chrome ${instance.pid} with ${open.length} browser context(s) still open; retiring it`);
-        retireInstance(instance, 'connection lost with browser contexts open');
+        retire('connection lost with browser contexts open');
       } else {
         for (const created of open) {
           try { await created.close(); } catch (error) { failures.push(error); }
         }
-        if (failures.length) retireInstance(instance, 'a browser context failed to close');
+        if (failures.length) retire('a browser context failed to close');
       }
       try { await browser.disconnect(); } finally { release(); }
       if (now() - Date.parse(instance.startedAt) > maxAgeMs || existsSync(retiredMarker(instance))) {
@@ -341,7 +352,7 @@ async function leasedBrowser(options: {
           if (!hasLiveLeases(join(instance.root, 'leases')) && existsSync(instance.root)) await closeInstance(instance, { logger });
         }, { timeoutMs: lockTimeoutMs });
       }
-      if (failures.length) throw failures.length === 1 ? failures[0] : new AggregateError(failures, `${failures.length} browser contexts failed to close`);
+      if (failures.length) throw failures.length === 1 ? failures[0] : new AggregateError(failures, `${failures.length} errors while closing the browser contexts and retiring the instance`);
     })(),
   };
 }
