@@ -115,7 +115,8 @@ export function loadConfig(flags: ServerCLIFlags): ServerConfig {
     skipModules: flags.skipModules ?? false,
   };
   if (flags.socket) {
-    const conflicts = [config.apiKey && '--api-key', config.themesDir && '--themes-dir', (flags.s3Endpoint || flags.s3Bucket) && 'the S3 options'].filter(Boolean);
+    const s3 = flags.s3Endpoint ?? process.env['FACET_S3_ENDPOINT'] ?? flags.s3Bucket ?? process.env['FACET_S3_BUCKET'];
+    const conflicts = [config.apiKey && '--api-key', config.themesDir && '--themes-dir', s3 && 'the S3 options'].filter(Boolean);
     if (conflicts.length) throw new Error(`--socket serves the render API to the local user only; remove ${conflicts.join(', ')}`);
     config.socket = resolve(flags.socket);
     config.idleTimeoutMs = intOption(flags.idleTimeout, 900_000, 0, MAX_TIMEOUT_MS);

@@ -181,7 +181,8 @@ program
       if (resolveFacetURL(flags.facetUrl)) throw new Error('--runtime requires local rendering; unset FACET_URL and omit --facet-url');
       await selectRuntimes(flags.runtime);
     }
-    if (runtimeAction === 'build' || (actionCommand.opts().json && ['lint', 'inspect', 'doctor'].includes(actionCommand.name()))) return;
+    const jsonOutput = actionCommand.opts().json && (['lint', 'inspect', 'doctor'].includes(actionCommand.name()) || actionCommand.parent?.name() === 'server');
+    if (runtimeAction === 'build' || jsonOutput) return;
     console.log(chalk.gray(`facet ${versionStr}`));
   });
 
@@ -419,6 +420,7 @@ addSharedOptions(addEmbedOptions(
           await renderPDF({
             variant, renderer, logger, runtimeSelected: !!runtimeSelection(),
             renderers: {
+              loadData: async local => new (await import('./utils/data-loader.js')).DataLoader(logger).load(local),
               ensureServer: async () => (await import('./server/local-server.js')).ensureLocalServer({ logger }),
               renderServer: renderWithServer,
               renderLocal: async local => (await import('./generators/pdf.js')).generatePDF(local),

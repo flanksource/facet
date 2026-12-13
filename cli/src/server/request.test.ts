@@ -27,6 +27,23 @@ describe('HTML export requests', () => {
   });
 });
 
+describe('project path requests', () => {
+  const root = '/home/reports/quarterly';
+  it.each([
+    ['./Report.tsx', 'Report.tsx'],
+    ['sections/../Report.tsx', 'Report.tsx'],
+    ['sections//Summary.mdx', 'sections/Summary.mdx'],
+  ])('stores entry file %s as %s, the form the renderer looks files up by', async (entryFile, expected) => {
+    const parsed = await parseRenderRequest(jsonRequest({ path: { root, entryFile } }), MAX_UPLOAD, { projectPaths: true });
+    expect(parsed.source).toEqual({ kind: 'path', root, entryFile: expected });
+  });
+
+  it.each(['../Report.tsx', 'sections/../../Report.tsx', '/etc/passwd', '', '.'])('rejects entry file %j outside the project', async entryFile => {
+    await expect(parseRenderRequest(jsonRequest({ path: { root, entryFile } }), MAX_UPLOAD, { projectPaths: true }))
+      .rejects.toThrow('path.entryFile must be a file inside path.root');
+  });
+});
+
 describe('custom CSS requests', () => {
   it('preserves the selected theme in JSON and multipart requests', async () => {
     for (const request of [jsonRequest({ code: 'export default null', theme: 'old-mutual' }), multipartRequest({ theme: 'old-mutual' })]) {

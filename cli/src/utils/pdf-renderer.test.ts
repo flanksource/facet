@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GenerateOptions } from '../types.js';
 import { Logger } from './logger.js';
 import { parsePDFRenderer, renderPDF, type PDFRendererChoice } from './pdf-renderer.js';
@@ -21,27 +21,45 @@ async function run(options: { renderer: PDFRendererChoice; variant?: GenerateOpt
   const outcome = await renderPDF({
     variant: options.variant ?? variant, renderer: options.renderer, runtimeSelected: options.runtimeSelected ?? false, logger,
     renderers: {
+      loadData: async () => { calls.push('load'); return loaded; },
       ensureServer: async () => { calls.push('start'); if (options.startError) throw options.startError; return { socket }; },
-      renderServer: async request => { calls.push(`server:${'socket' in request.server ? request.server.socket : ''}`); if (options.serverError) throw options.serverError; },
-      renderLocal: async () => { calls.push('local'); },
+      renderServer: async request => {
+        calls.push(`server:${'socket' in request.server ? request.server.socket : ''}`);
+        rendered.push(request.options);
+        if (options.serverError) throw options.serverError;
+      },
+      renderLocal: async local => { calls.push('local'); rendered.push(local); },
     },
   }).then(() => 'ok', (error: Error) => error.message);
-  return { outcome, calls, warnings: logger.warnings };
+  return { outcome, calls: calls.filter(call => call !== 'load'), loads: calls.filter(call => call === 'load').length, rendered, warnings: logger.warnings };
 }
+
+const loaded = { data: { title: 'Quarterly report' }, outputName: 'quarterly' };
+const rendered: GenerateOptions[] = [];
+beforeEach(() => { rendered.length = 0; });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('renderPDF', () => {
   it('renders through the local server by default', async () => {
-    expect(await run({ renderer: 'auto' })).toEqual({ outcome: 'ok', calls: ['start', `server:${socket}`], warnings: [] });
+    const { outcome, calls, warnings } = await run({ renderer: 'auto' });
+    expect({ outcome, calls, warnings }).toEqual({ outcome: 'ok', calls: ['start', `server:${socket}`], warnings: [] });
   });
 
   it('falls back to the local renderer with a warning when the server cannot run the template', async () => {
-    expect(await run({ renderer: 'auto', serverError: unsupported })).toEqual({
+    const { outcome, calls, warnings } = await run({ renderer: 'auto', serverError: unsupported });
+    expect({ outcome, calls, warnings }).toEqual({
       outcome: 'ok', calls: ['start', `server:${socket}`, 'local'], warnings: [`Rendering locally: ${unsupported.message}`],
     });
   });
 
+  it('loads the data once and hands the same data to the server and to the local fallback', async () => {
+    const result = await run({ renderer: 'auto', serverError: unsupported });
+    expect({ loads: result.loads, data: result.rendered.map(options => options.loadedData) }).toEqual({ loads: 1, data: [loaded, loaded] });
+  });
+
   it('falls back to the local renderer with a warning when the server does not start', async () => {
-    expect(await run({ renderer: 'auto', startError: new Error('No usable sandbox') })).toEqual({
+    const { outcome, calls, warnings } = await run({ renderer: 'auto', startError: new Error('No usable sandbox') });
+    expect({ outcome, calls, warnings }).toEqual({
       outcome: 'ok', calls: ['start', 'local'], warnings: ['Rendering locally: the local render server did not start: No usable sandbox'],
     });
   });
@@ -63,14 +81,21 @@ describe('renderPDF', () => {
     expect((await run({ renderer: 'local' })).calls).toEqual(['local']);
     expect((await run({ renderer: 'auto', variant: { ...variant, debug: true } })).calls).toEqual(['local']);
     expect((await run({ renderer: 'auto', runtimeSelected: true })).calls).toEqual(['local']);
+    expect((await run({ renderer: 'auto', variant: { ...variant, clearCache: true } })).calls).toEqual(['local']);
     expect((await run({ renderer: 'page-runtime', variant: { ...variant, skipModules: true } })).outcome).toBe('--renderer page-runtime cannot be combined with --skip-modules');
   });
 });
 
 describe('parsePDFRenderer', () => {
-  it('defaults to auto and rejects unknown renderers', () => {
-    expect(parsePDFRenderer(undefined)).toBe('auto');
+  it('defaults to auto when FACET_RENDERER is unset, and rejects unknown renderers', () => {
+    vi.stubEnv('FACET_RENDERER', undefined);
+    expect(parsePDFRenderer()).toBe('auto');
     expect(parsePDFRenderer('local')).toBe('local');
     expect(() => parsePDFRenderer('chrome')).toThrow('Unknown renderer chrome; choose auto, page-runtime or local');
+  });
+
+  it('takes the renderer from FACET_RENDERER when no flag is given', () => {
+    vi.stubEnv('FACET_RENDERER', 'page-runtime');
+    expect(parsePDFRenderer()).toBe('page-runtime');
   });
 });

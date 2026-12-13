@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Logger } from '../utils/logger.js';
 import { processAlive } from '../utils/file-lease.js';
-import { ensureLocalServer, inspectLocalServers, listLocalServers, stopLocalServers } from './local-server.js';
+import { ensureLocalServer, inspectLocalServers, listLocalServers, localServerEnvironment, stopLocalServers } from './local-server.js';
 
 const fixture = resolve(import.meta.dirname, '../../test/fixtures/fake-socket-server.mjs');
 const fake = (mode: 'ok' | 'fail') => (socket: string) => [process.execPath, fixture, socket, mode];
@@ -19,11 +19,24 @@ afterEach(() => {
   cache = undefined;
 });
 
+describe('localServerEnvironment', () => {
+  it('leaves out settings a socket server refuses, which belong to remote servers, and keeps the rest', () => {
+    const environment = localServerEnvironment({
+      PATH: '/usr/bin', FACET_CACHE_DIR: '/cache', FACET_LOADER: 'tsx', FACET_API_KEY: 'remote-key',
+      FACET_S3_ENDPOINT: 'https://s3.example.com', FACET_S3_BUCKET: 'reports', FACET_S3_REGION: 'eu-west-1', FACET_S3_PREFIX: 'pdf/',
+    });
+    expect(environment).toEqual({ PATH: '/usr/bin', FACET_CACHE_DIR: '/cache' });
+  });
+});
+
 describe('ensureLocalServer', () => {
   it('starts one server and hands it to every later caller, concurrent ones included', async () => {
     cache = mkdtempSync(join(tmpdir(), 'facet-ls-'));
-    const callers = await Promise.all([1, 2, 3].map(() => ensureLocalServer({ logger, cache, key, command: fake('ok') })));
+    // Wait for every caller before asserting, so afterEach stops any server started even when one caller fails.
+    const results = await Promise.allSettled([1, 2, 3].map(() => ensureLocalServer({ logger, cache, key, command: fake('ok') })));
+    const callers = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
     started.push(...callers.map(server => server.pid));
+    expect(results.map(result => result.status === 'rejected' ? String(result.reason) : 'fulfilled')).toEqual(['fulfilled', 'fulfilled', 'fulfilled']);
 
     expect(new Set(callers.map(server => server.pid)).size).toBe(1);
     expect(callers.filter(server => server.started)).toHaveLength(1);

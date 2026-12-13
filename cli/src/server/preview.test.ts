@@ -80,7 +80,7 @@ describe('socket mode', () => {
     const socket = join(dir, 'api.sock');
     handle = await createServer({ ...base(dir), port: 0, socket });
 
-    expect(statSync(socket).mode & 0o777).toBe(0o600);
+    expect(statSync(socket).mode & 0o077).toBe(0);
     expect((await socketFetch(socket, '/healthz')).status).toBe(200);
     expect(await Promise.all(['/', '/types', '/openapi.yaml', '/templates', '/themes'].map(async path => [path, (await socketFetch(socket, path)).status]))).toEqual(
       [['/', 404], ['/types', 404], ['/openapi.yaml', 404], ['/templates', 404], ['/themes', 404]],

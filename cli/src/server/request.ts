@@ -1,4 +1,4 @@
-import { isAbsolute, normalize, sep } from 'node:path';
+import { isAbsolute, posix } from 'node:path';
 import { RenderError } from './errors.js';
 import { MAX_TIMEOUT_MS } from './config.js';
 import { parseFontSize } from '../utils/font-size.js';
@@ -199,10 +199,12 @@ function parseProjectPath(raw: unknown, allowed: boolean): TemplateSource {
   if (!allowed) throw new RenderError('INVALID_REQUEST', 'Project path sources are accepted only on a local socket server', 400);
   const { root, entryFile } = (raw ?? {}) as Record<string, unknown>;
   if (typeof root !== 'string' || !isAbsolute(root)) throw new RenderError('INVALID_REQUEST', 'path.root must be an absolute directory', 400);
-  if (typeof entryFile !== 'string' || !entryFile || isAbsolute(entryFile) || normalize(entryFile).split(sep).includes('..')) {
+  // The canonical relative form: the renderer looks the entry up by exact path among the project's files.
+  const entry = typeof entryFile === 'string' && entryFile ? posix.normalize(entryFile.split('\\').join('/')) : '';
+  if (!entry || entry === '.' || isAbsolute(entryFile as string) || posix.isAbsolute(entry) || entry.split('/').includes('..')) {
     throw new RenderError('INVALID_REQUEST', 'path.entryFile must be a file inside path.root', 400);
   }
-  return { kind: 'path', root, entryFile };
+  return { kind: 'path', root, entryFile: entry };
 }
 
 function parseCss(raw: unknown): string | undefined {

@@ -105,3 +105,15 @@ describe('loadConfig render timeout', () => {
     expect(loadConfig({ timeout: '2147483647' }).renderTimeout).toBe(2_147_483_647);
   });
 });
+
+describe('loadConfig socket servers', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['flags', { s3Endpoint: 'https://s3.example.com', s3Bucket: 'reports' }, {}],
+    ['FACET_S3_ENDPOINT and FACET_S3_BUCKET', {}, { FACET_S3_ENDPOINT: 'https://s3.example.com', FACET_S3_BUCKET: 'reports' }],
+  ])('rejects S3 storage set through %s', (_source, flags, environment) => {
+    for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value);
+    expect(() => loadConfig({ socket: '.tmp/api.sock', ...flags })).toThrow('--socket serves the render API to the local user only; remove the S3 options');
+  });
+});

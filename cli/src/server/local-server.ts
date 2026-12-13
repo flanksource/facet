@@ -84,8 +84,12 @@ export async function stopLocalServers(options: { cache?: string; waitMs?: numbe
   for (const health of await inspectLocalServers(options)) {
     const { record } = health;
     if (!processAlive(record.pid)) {
-      rmSync(record.socket, { force: true });
-      rmSync(serverRecordPath(record.socket), { force: true });
+      // Under the lock ensureLocalServer starts servers with, and only if no replacement has taken the folder over.
+      await withFileLock(join(dirname(record.socket), '.lock'), async () => {
+        if (readServerRecord(record.socket)?.pid !== record.pid) return;
+        rmSync(record.socket, { force: true });
+        rmSync(serverRecordPath(record.socket), { force: true });
+      });
     } else if (health.problems.length) {
       skipped.push(health);
     } else {
@@ -132,6 +136,14 @@ export async function ensureLocalServer(options: {
   }, { timeoutMs: startTimeoutMs + 10_000 });
 }
 
+/**
+ * The CLI's environment without what a socket server refuses: an API key or S3 storage set for a remote
+ * `facet serve` would otherwise stop every local server from starting. FACET_LOADER is the CLI's own.
+ */
+export function localServerEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(environment).filter(([name]) => name !== 'FACET_LOADER' && name !== 'FACET_API_KEY' && !name.startsWith('FACET_S3_')));
+}
+
 function serveCommand(socket: string): string[] {
   // Its own directory as the templates dir: renders name a project path, and the render cache stays with the server.
   return [...selfExecBase(), 'serve', '--socket', socket, '--templates-dir', dirname(socket), '--pdf-renderer', 'page-runtime', '--workers', '1', '--idle-timeout', String(LOCAL_SERVER_IDLE_TIMEOUT_MS)];
@@ -141,7 +153,7 @@ async function startServer(options: { socket: string; logger: Logger; startTimeo
   const log = join(options.socket, '..', 'server.log');
   const output = openSync(log, 'w', 0o600);
   const [executable, ...args] = options.command;
-  const child = spawn(executable, args, { detached: true, stdio: ['ignore', output, output], env: { ...process.env, FACET_LOADER: undefined } });
+  const child = spawn(executable, args, { detached: true, stdio: ['ignore', output, output], env: localServerEnvironment(process.env) });
   closeSync(output);
   let exit: string | undefined;
   child.once('exit', (code, signal) => { exit = signal ? `signal ${signal}` : `exit ${code}`; });
