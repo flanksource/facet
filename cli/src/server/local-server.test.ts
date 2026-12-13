@@ -70,8 +70,9 @@ describe('ensureLocalServer', () => {
   it('reports health and stops answering servers, leaving a live pid without its socket alone', async () => {
     cache = mkdtempSync(join(tmpdir(), 'facet-ls-'));
     const healthy = await ensureLocalServer({ logger, cache, key, command: fake('ok') });
+    started.push(healthy.pid);
     const wedged = await ensureLocalServer({ logger, cache, key: 'wedged', command: fake('ok') });
-    started.push(healthy.pid, wedged.pid);
+    started.push(wedged.pid);
     rmSync(wedged.socket);
 
     const health = await inspectLocalServers({ cache });
