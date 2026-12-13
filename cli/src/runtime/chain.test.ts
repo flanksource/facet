@@ -69,6 +69,37 @@ describe('resolveRuntimeChain', () => {
     });
   });
 
+  it('keeps an installed default older than the bundled runtime but notices it, naming both versions and the fixes', async () => {
+    await publish({ name: 'facet', version: '0.9.0', clickyRange: '^1.0.0' });
+    await setDefaultRuntime({ source: 'facet', cache });
+
+    const chain = await resolveChain();
+
+    expect({ links: summary(chain), notices: chain.notices }).toEqual({
+      links: ['facet@0.9.0 default:install', 'clicky-ui@1.0.0 bundled'],
+      notices: [`Cache default ${facet}@0.9.0 (installed) is older than the bundled ${facet}@1.0.0; run facet runtime default --clear facet to use the bundled runtime, or install a newer one with facet runtime default <checkout|facet@version>`],
+    });
+  });
+
+  it('notices a linked default older than the bundled runtime with the checkout store to rebuild', async () => {
+    const store = join(scratch, 'checkout/.tmp/facet-runtime');
+    mkdirSync(join(scratch, 'checkout'), { recursive: true });
+    writeFileSync(join(scratch, 'checkout/package.json'), JSON.stringify({ name: facet, version: '0.9.0' }));
+    await publish({ name: 'facet', version: '0.9.0', clickyRange: '^1.0.0', store });
+    await setDefaultRuntime({ source: join(scratch, 'checkout'), link: true, cache });
+
+    const chain = await resolveChain();
+
+    expect(chain.notices).toEqual([`Cache default ${facet}@0.9.0 (linked, ${store}) is older than the bundled ${facet}@1.0.0; run facet runtime default --clear facet to use the bundled runtime, or rebuild the checkout so it publishes a newer one into that store`]);
+  });
+
+  it('gives no notice for a default at the bundled version', async () => {
+    await publish({ name: 'facet', version: '1.0.0', clickyRange: '^1.0.0' });
+    await setDefaultRuntime({ source: 'facet', cache });
+
+    expect((await resolveChain()).notices).toEqual([]);
+  });
+
   it('skips a default built for another runtime contract with one notice naming how to clear it', async () => {
     const facetBuild = await publish({ name: 'facet', version: '2.0.0' });
     await setDefaultRuntime({ source: 'facet', cache });
@@ -202,6 +233,14 @@ describe('project runtimes', () => {
     await publishProject({ version: '2.0.0' });
 
     expect(registeredProjectRuntimes({ [kit]: '^1.0.0', 'left-pad': '^1.0.0' }, cache)).toEqual([compatible.root]);
+  });
+
+  it('selects a prerelease project runtime only when the template dependency range names a prerelease, as npm does', async () => {
+    const stable = await publishProject({ version: '1.1.0' });
+    const beta = await publishProject({ version: '1.2.3-beta.1' });
+
+    expect({ plain: registeredProjectRuntimes({ [kit]: '^1.0.0' }, cache), prerelease: registeredProjectRuntimes({ [kit]: '^1.2.3-beta.0' }, cache) })
+      .toEqual({ plain: [stable.root], prerelease: [beta.root] });
   });
 });
 
