@@ -78,6 +78,20 @@ describe('doctor active runtime check', () => {
     });
   });
 
+  it('warns when a cache default supplies an older library than the bundled runtime, naming both versions and the fixes', async () => {
+    const bundled = join(scratch, 'bundled');
+    writePublishedRuntime(bundled);
+    vi.mocked(installedRuntime).mockResolvedValue({ root: bundled, nodeModules: join(bundled, 'node_modules'), identity: 'a'.repeat(64) });
+    const build = await publishNamedRuntime({ cache, name: 'facet', version: '0.5.0', prepare: async root => writePublishedRuntime(root, { libraries: [facet], versions: { [facet]: '0.5.0' } }) });
+    await setDefaultRuntime({ source: 'facet', cache });
+
+    expect(await checkActiveRuntime()).toMatchObject({
+      status: 'warn',
+      message: expect.stringContaining(`${facet}@0.5.0 (cache default, installed) ${build.root}`),
+      hint: expect.stringMatching(new RegExp(`${facet}@0\\.5\\.0 \\(installed\\) is older than the bundled ${facet}@1\\.0\\.0.*facet runtime default --clear facet`)),
+    });
+  });
+
   it('warns with the reason when a cache default cannot be used', async () => {
     await facetDefault(RUNTIME_CONTRACT + 1);
 

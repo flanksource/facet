@@ -1,31 +1,56 @@
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import { createRuntimeBuildProgress } from '../runtime/build-progress.js';
+import type { DefaultRuntimeReport } from '../runtime/default.js';
 import { listNamedRuntimes, deleteNamedRuntime } from '../runtime/named.js';
 import { sharedRuntimeCacheRoot } from '../runtime/workspace.js';
+
+/** The usable cache defaults go to `out`; one that cannot be used is an error line naming its fix, on stderr. */
+function printDefaults(defaults: DefaultRuntimeReport[], out: (line: string) => void): void {
+  const usable = defaults.filter((report): report is Exclude<DefaultRuntimeReport, { error: string }> => !('error' in report));
+  const width = Math.max('cache folder'.length, ...usable.map(report => report.selector.length));
+  if (usable.length) out('Cache defaults');
+  for (const report of usable) {
+    out(`${report.library.padEnd(9)}  ${report.selector.padEnd(width)}  ${(report.mode === 'link' ? 'linked' : 'installed').padEnd(9)}  ${report.root}`);
+    if (report.cache) out(`${' '.repeat(9)}  ${'cache folder'.padEnd(width)}  ${report.cache}`);
+  }
+  for (const report of defaults) if ('error' in report) console.error(`Error: ${report.error}`);
+}
 
 export function registerRuntimeCommands(program: Command): void {
   const runtime = program.command('runtime').description('Manage prebuilt Facet rendering runtimes');
   runtime.command('list').description('List installed runtimes and their metadata')
     .option('--json', 'Print runtime metadata as JSON')
     .option('--selectors', 'Print only name@version selectors')
-    .action(({ json, selectors }) => {
+    .addHelpText('after', `
+Cache defaults (facet runtime default) live outside the shared store, so they are listed after it:
+each library's mode (installed or linked), selector and resolved build, plus the checkout store a
+linked default follows. --json prints { runtimes, defaults }. --selectors prints only the shared
+store's selectors, and reports the defaults on stderr.`)
+    .action(async ({ json, selectors }) => {
       const rows = listNamedRuntimes().map(({ name, version, builtAt, git, links, root }) => ({ selector: `${name}@${version}`, name, version, builtAt, path: root, git, links }));
-      if (json) console.log(JSON.stringify(rows, null, 2));
-      else if (rows.length === 0) {
+      const { inspectDefaultRuntimes } = await import('../runtime/default.js');
+      const defaults = await inspectDefaultRuntimes();
+      if (defaults.some(report => 'error' in report)) process.exitCode = 1;
+      if (json) console.log(JSON.stringify({ runtimes: rows, defaults }, null, 2));
+      else if (rows.length === 0 && defaults.length === 0) {
         console.error('No named Facet runtimes installed.');
         console.error('Install a shipped runtime with `facet runtime install facet` or `facet runtime install clicky-ui`.');
         console.error('Build one from a project directory with `facet runtime build [project-dir]`.');
       } else if (selectors) {
         for (const row of rows) console.log(row.selector);
+        printDefaults(defaults, console.error);
       } else {
-        const width = Math.max('Runtime'.length, ...rows.map(row => row.selector.length));
-        console.log(`${'Runtime'.padEnd(width)}  ${'Registered (UTC)'.padEnd(24)}  Git`);
-        for (const { selector, builtAt, git, links } of rows) {
-          const revision = git ? `${git.commit?.slice(0, 12) ?? 'No commits'} (${git.dirty ? 'dirty' : 'clean'})` : 'Unknown';
-          console.log(`${selector.padEnd(width)}  ${new Date(builtAt).toISOString()}  ${revision}`);
-          for (const { id, library, checkout, build } of links ?? []) console.log(`  link ${id}  ${library}  ${checkout}  ${join(checkout, build)}`);
+        if (rows.length) {
+          const width = Math.max('Runtime'.length, ...rows.map(row => row.selector.length));
+          console.log(`${'Runtime'.padEnd(width)}  ${'Registered (UTC)'.padEnd(24)}  Git`);
+          for (const { selector, builtAt, git, links } of rows) {
+            const revision = git ? `${git.commit?.slice(0, 12) ?? 'No commits'} (${git.dirty ? 'dirty' : 'clean'})` : 'Unknown';
+            console.log(`${selector.padEnd(width)}  ${new Date(builtAt).toISOString()}  ${revision}`);
+            for (const { id, library, checkout, build } of links ?? []) console.log(`  link ${id}  ${library}  ${checkout}  ${join(checkout, build)}`);
+          }
         }
+        printDefaults(defaults, console.log);
       }
     });
   runtime.command('install').description('Register a shipped runtime, a Facet or Clicky UI release from npm, a prebuilt local runtime folder, or a linked Facet checkout')
