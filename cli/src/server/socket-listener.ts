@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import type { Server } from 'node:http';
 import { connect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { VERSION } from '../version-generated.js';
@@ -30,24 +31,42 @@ export function readServerRecord(socket: string): ServerRecord | undefined {
   catch (error) { throw new Error(`Invalid Facet server record ${path}: ${(error as Error).message}`); }
 }
 
-function answers(socket: string): Promise<boolean> {
-  return new Promise(resolve => {
+/** Whether something listens on `socket`; only a refused connection proves a socket stale. */
+function probeSocket(socket: string): Promise<'listening' | 'stale'> {
+  return new Promise((resolve, reject) => {
     const probe = connect(socket);
-    probe.once('connect', () => { probe.destroy(); resolve(true); });
-    probe.once('error', () => resolve(false));
+    probe.once('connect', () => { probe.destroy(); resolve('listening'); });
+    probe.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ECONNREFUSED') resolve('stale');
+      else reject(new Error(`Cannot tell whether ${socket} is in use: ${error.message}`, { cause: error }));
+    });
   });
 }
 
-/** Make the socket's directory owner-only and clear a socket left by a server that is gone; refuse one still answering. */
+/** Create the socket's directory owner-only and clear a socket left by a server that is gone; refuse one still answering. */
 export async function prepareSocket(socket: string): Promise<void> {
   mkdirSync(dirname(socket), { recursive: true, mode: 0o700 });
-  if (!existsSync(socket)) return;
-  if (await answers(socket)) throw new Error(`Another Facet server is listening on ${socket}`);
-  rmSync(socket, { force: true });
+  const existing = lstatSync(socket, { throwIfNoEntry: false });
+  if (!existing) return;
+  if (!existing.isSocket()) throw new Error(`${socket} exists and is not a socket`);
+  if (await probeSocket(socket) === 'listening') throw new Error(`Another Facet server is listening on ${socket}`);
+  rmSync(socket);
+}
+
+/** Listen on `socket` with an owner-only mode from the moment it is bound, whatever folder it is in. */
+export async function listenOnSocket(server: Server, socket: string): Promise<void> {
+  const previous = process.umask(0o077);
+  try {
+    await new Promise<void>((resolveListen, rejectListen) => {
+      server.once('error', rejectListen);
+      server.listen(socket, () => { server.off('error', rejectListen); resolveListen(); });
+    });
+  } finally {
+    process.umask(previous);
+  }
 }
 
 export function publishSocket(socket: string): ServerRecord {
-  chmodSync(socket, 0o600);
   const record: ServerRecord = { schema: 1, pid: process.pid, version: VERSION, socket, startedAt: Date.now(), cwd: process.cwd() };
   const path = serverRecordPath(socket);
   writeFileSync(`${path}.${process.pid}`, JSON.stringify(record, null, 2), { mode: 0o600 });

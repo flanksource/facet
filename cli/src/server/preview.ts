@@ -32,7 +32,7 @@ import { startPageRuntimeHost } from './page-runtime-worker.js';
 import { documentRuntime } from '../generators/html-artifact.js';
 import { WorkspaceThemes } from './workspace-themes.js';
 import { handleWorkspaceThemes } from './workspace-theme-routes.js';
-import { idleTracker, isSocketApiRoute, prepareSocket, publishSocket, unpublishSocket } from './socket-listener.js';
+import { idleTracker, isSocketApiRoute, listenOnSocket, prepareSocket, publishSocket, unpublishSocket } from './socket-listener.js';
 
 const facetVersion: string = JSON.parse(readFileSync(assetPath('package.json'), 'utf-8')).version;
 const openapiSpec: string = readFileSync(assetPath('openapi.yaml'), 'utf-8');
@@ -277,10 +277,7 @@ export async function createServer(config: ServerConfig): Promise<ServerHandle> 
   try {
     if (config.socket) {
       await prepareSocket(config.socket);
-      await new Promise<void>((resolveListen, rejectListen) => {
-        httpServer.once('error', rejectListen);
-        httpServer.listen(config.socket, resolveListen);
-      });
+      await listenOnSocket(httpServer, config.socket);
       publishSocket(config.socket);
     } else {
       port = await new Promise<number>((resolveListen, rejectListen) => {
