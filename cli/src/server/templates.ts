@@ -71,7 +71,9 @@ export async function discoverTemplates(dir: string): Promise<TemplateInfo[]> {
     templates.push(info);
   }
 
-  return templates;
+  // A folder named like a template file holds that file's parts, not a template of its own.
+  const files = new Set(templates.filter(template => template.consumerRoot === dir).map(template => template.name));
+  return templates.filter(template => template.consumerRoot === dir || !files.has(template.name));
 }
 
 export function resolveLocalTemplate(

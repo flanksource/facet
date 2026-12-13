@@ -37,7 +37,7 @@ interface BrowserTemplate {
 
 const SOURCE_EXTENSIONS = /\.(?:tsx?|jsx?|mjs|mdx?|css|json|txt|svg|png|jpe?g|gif|apng|webp|avif|ico|woff2?|ttf|otf)$/i;
 
-async function workspaceFiles(options: { root: string; maxBytes: number; redact?: RedactPolicy; signal: AbortSignal }): Promise<Map<string, Buffer>> {
+async function workspaceFiles(options: { root: string; entry: string; maxBytes: number; redact?: RedactPolicy; signal: AbortSignal }): Promise<Map<string, Buffer>> {
   const files = new Map<string, Buffer>();
   let size = 0;
   async function collect(directory: string): Promise<void> {
@@ -50,8 +50,16 @@ async function workspaceFiles(options: { root: string; maxBytes: number; redact?
       else if (entry.isFile() && SOURCE_EXTENSIONS.test(path)) {
         let bytes = await readFile(join(options.root, path), { signal: options.signal });
         size += bytes.length;
-        if (size > options.maxBytes) throw new RenderError('INVALID_REQUEST', 'Browser template exceeds the configured source size limit', 400);
-        if (/\.mdx?$/i.test(path)) bytes = Buffer.from(await redactMarkdownSource(bytes.toString('utf8'), options.redact));
+        if (size > options.maxBytes) throw new RenderError('BROWSER_UNSUPPORTED', 'Browser template exceeds the configured source size limit', 400);
+        if (/\.mdx?$/i.test(path)) {
+          try { bytes = Buffer.from(await redactMarkdownSource(bytes.toString('utf8'), options.redact)); }
+          catch (error) {
+            // A document that does not parse cannot be imported as MDX either: leave it out, never send it
+            // unredacted. A template importing it fails to link, and the local renderer reports why.
+            if (path === options.entry) throw error;
+            continue;
+          }
+        }
         files.set(path, bytes);
       }
     }
@@ -67,7 +75,7 @@ function templateDependencies(files: Map<string, Buffer>, entry: string): Record
     const manifest = files.get(posix.join(...lineage.slice(0, depth), 'package.json'));
     if (!manifest) continue;
     const { dependencies: declared, optionalDependencies, overrides, resolutions, pnpm } = JSON.parse(manifest.toString('utf8'));
-    if (overrides || resolutions || pnpm?.overrides) throw new RenderError('INVALID_REQUEST', 'Browser templates use the pinned runtime and do not accept package overrides', 400);
+    if (overrides || resolutions || pnpm?.overrides) throw new RenderError('BROWSER_UNSUPPORTED', 'Browser templates use the pinned runtime and do not accept package overrides', 400);
     Object.assign(dependencies, declared, optionalDependencies);
   }
   return dependencies;
@@ -76,11 +84,11 @@ function templateDependencies(files: Map<string, Buffer>, entry: string): Record
 export async function readBrowserTemplate(options: { source: ResolvedSource; parsed: ParsedRenderRequest; skipModules: boolean; maxBytes: number; signal: AbortSignal }): Promise<BrowserTemplate> {
   const { source, parsed } = options;
   const page = source.entryFile.split('\\').join('/');
-  const files = await workspaceFiles({ root: source.consumerRoot, maxBytes: options.maxBytes, redact: parsed.redact, signal: options.signal });
-  if (!files.has(page) || !/\.(?:tsx?|jsx?|mjs|mdx?)$/i.test(page)) throw new RenderError('INVALID_REQUEST', `Unsupported browser template entry ${page}`, 400);
+  const files = await workspaceFiles({ root: source.consumerRoot, entry: page, maxBytes: options.maxBytes, redact: parsed.redact, signal: options.signal });
+  if (!files.has(page) || !/\.(?:tsx?|jsx?|mjs|mdx?)$/i.test(page)) throw new RenderError('BROWSER_UNSUPPORTED', `Unsupported browser template entry ${page}`, 400);
   const dependencies = options.skipModules ? {} : { ...templateDependencies(files, page), ...parsed.dependencies };
   for (const [name, range] of Object.entries(dependencies)) {
-    if (typeof range !== 'string' || !range || /[:/]/.test(range)) throw new RenderError('INVALID_REQUEST', `Unsupported browser dependency ${name}@${String(range)}`, 400);
+    if (typeof range !== 'string' || !range || /[:/]/.test(range)) throw new RenderError('BROWSER_UNSUPPORTED', `Unsupported browser dependency ${name}@${String(range)}`, 400);
   }
   const theme = parsed.workspaceTheme ?? (parsed.theme && parsed.theme !== 'facet' ? discoverThemes(process.cwd()).find(theme => theme.id === parsed.theme) : undefined);
   if (parsed.theme && parsed.theme !== 'facet' && !theme) throw new RenderError('INVALID_REQUEST', `Unknown theme ${parsed.theme}`, 400);

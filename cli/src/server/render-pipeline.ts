@@ -1,7 +1,7 @@
 import { serverCacheDirectory } from '../runtime/workspace.js';
 import { cascadeOrder } from '@flanksource/page-runtime/styles';
 import { createHash } from 'node:crypto';
-import { lstatSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -52,6 +52,7 @@ export async function resolveTemplateSource(
   parsed: ParsedRenderRequest,
   templates: TemplateInfo[],
   config: ServerConfig,
+  options: { workspace: boolean } = { workspace: true },
 ): Promise<ResolvedSource> {
   const { source } = parsed;
   const theme = config.pdfRenderer === 'page-runtime' && parsed.format === 'pdf' ? undefined : parsed.workspaceTheme;
@@ -99,8 +100,14 @@ export async function resolveTemplateSource(
     };
   }
 
-  const info = resolveLocalTemplate(source.name, templates);
-  if (!info) throw new RenderError('TEMPLATE_NOT_FOUND', `Template not found: ${source.name}`, 404);
+  const requested = source.kind === 'path' ? join(source.root, source.entryFile) : source.name;
+  const info = source.kind === 'path'
+    ? existsSync(requested) ? { consumerRoot: source.root, entryFile: source.entryFile, name: basename(source.entryFile).replace(/\.[^.]+$/, '') } : null
+    : resolveLocalTemplate(source.name, templates);
+  if (!info) throw new RenderError('TEMPLATE_NOT_FOUND', `Template not found: ${requested}`, 404);
+  // The page runtime installs nothing, so it reads the project in place; a
+  // workspace copy would also carry the enclosing pnpm workspace's overrides.
+  if (!options.workspace) return { consumerRoot: info.consumerRoot, entryFile: info.entryFile, templateName: info.name };
 
   const cacheDir = serverCacheDirectory(config);
   const workspace = await acquireTemplateWorkspace(info.consumerRoot, info.entryFile, cacheDir, themeDependencies);
@@ -155,7 +162,10 @@ export async function renderHTML(options: RenderHTMLOptions): Promise<string> {
       themeOverrides: options.themeOverrides,
       skipModules: options.skipModules,
       signal: options.signal,
-    }, async server => snapshotHTML(await server.start(), logger, { png: options.pngOptions, layout: options.layout, signal: options.signal }));
+    }, async server => {
+      const url = await server.start();
+      return timings.measure('live-render', () => snapshotHTML(url, logger, { png: options.pngOptions, layout: options.layout, signal: options.signal }));
+    });
   }
 
   const buildResult = await buildTemplate({
@@ -207,7 +217,10 @@ export async function renderHTMLStreamed(options: StreamedHTMLOptions): Promise<
       theme: options.theme,
       themeOverrides: options.themeOverrides,
       skipModules: options.skipModules,
-    }, async server => snapshotHTML(await server.start(), logger, { png: options.pngOptions, layout: options.layout }));
+    }, async server => {
+      const url = await server.start();
+      return timings.measure('live-render', () => snapshotHTML(url, logger, { png: options.pngOptions, layout: options.layout }));
+    });
   }
 
   progress.emit('building', 'Compiling template with Vite SSR...');

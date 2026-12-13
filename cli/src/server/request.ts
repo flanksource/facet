@@ -1,3 +1,4 @@
+import { isAbsolute, normalize, sep } from 'node:path';
 import { RenderError } from './errors.js';
 import { MAX_TIMEOUT_MS } from './config.js';
 import { parseFontSize } from '../utils/font-size.js';
@@ -21,7 +22,9 @@ export type TemplateSource =
   | { kind: 'local'; name: string }
   | { kind: 'remote'; template: string }
   | { kind: 'archive'; data: Buffer; entryFile?: string }
-  | { kind: 'inline'; code: string; ext?: string };
+  | { kind: 'inline'; code: string; ext?: string }
+  /** A project on the server's own disk; accepted only from a local socket client. */
+  | { kind: 'path'; root: string; entryFile: string };
 
 export interface ParsedRenderRequest {
   source: TemplateSource;
@@ -102,11 +105,12 @@ export function parseRedactPolicy(value: unknown, field: string): RedactPolicy |
 export async function parseRenderRequest(
   request: Request,
   maxUploadSize: number,
+  options: { projectPaths?: boolean } = {},
 ): Promise<ParsedRenderRequest> {
   const contentType = request.headers.get('content-type') ?? '';
 
   if (contentType.includes('application/json')) {
-    return parseJsonRequest(request);
+    return parseJsonRequest(request, options.projectPaths ?? false);
   }
   if (contentType.includes('multipart/form-data')) {
     return parseMultipartRequest(request, maxUploadSize);
@@ -128,7 +132,7 @@ export function validateRequestModuleMode(parsed: ParsedRenderRequest, skipModul
   }
 }
 
-async function parseJsonRequest(request: Request): Promise<ParsedRenderRequest> {
+async function parseJsonRequest(request: Request, projectPaths: boolean): Promise<ParsedRenderRequest> {
   let body: Record<string, unknown>;
   try {
     body = await request.json() as Record<string, unknown>;
@@ -138,8 +142,9 @@ async function parseJsonRequest(request: Request): Promise<ParsedRenderRequest> 
 
   const code = body.code;
   const template = body.template;
+  const projectPath = body.path === undefined ? undefined : parseProjectPath(body.path, projectPaths);
 
-  if (typeof code !== 'string' && (typeof template !== 'string' || !template)) {
+  if (!projectPath && typeof code !== 'string' && (typeof template !== 'string' || !template)) {
     throw new RenderError('INVALID_REQUEST', 'Missing required field: template or code', 400);
   }
 
@@ -156,11 +161,11 @@ async function parseJsonRequest(request: Request): Promise<ParsedRenderRequest> 
     signature,
   });
 
-  const source: TemplateSource = typeof code === 'string'
+  const source: TemplateSource = projectPath ?? (typeof code === 'string'
     ? { kind: 'inline', code, ext: parseInlineExt(body.ext) }
     : parseRemoteRef(template as string)
       ? { kind: 'remote', template: template as string }
-      : { kind: 'local', name: template as string };
+      : { kind: 'local', name: template as string });
 
   return {
     source,
@@ -188,6 +193,16 @@ async function parseJsonRequest(request: Request): Promise<ParsedRenderRequest> 
     pageSizeOverride: parsePageSizeOverride(body.pageSizeOverride, format, (body.pngOptions as PNGOptions | undefined)?.viewport),
     ...htmlExportOptions(body, format, output),
   };
+}
+
+function parseProjectPath(raw: unknown, allowed: boolean): TemplateSource {
+  if (!allowed) throw new RenderError('INVALID_REQUEST', 'Project path sources are accepted only on a local socket server', 400);
+  const { root, entryFile } = (raw ?? {}) as Record<string, unknown>;
+  if (typeof root !== 'string' || !isAbsolute(root)) throw new RenderError('INVALID_REQUEST', 'path.root must be an absolute directory', 400);
+  if (typeof entryFile !== 'string' || !entryFile || isAbsolute(entryFile) || normalize(entryFile).split(sep).includes('..')) {
+    throw new RenderError('INVALID_REQUEST', 'path.entryFile must be a file inside path.root', 400);
+  }
+  return { kind: 'path', root, entryFile };
 }
 
 function parseCss(raw: unknown): string | undefined {

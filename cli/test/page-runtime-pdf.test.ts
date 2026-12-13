@@ -1,10 +1,11 @@
 import { beforeAll, afterAll, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { createServer, type ServerHandle } from '../src/server/preview.js';
 import { loadConfig } from '../src/server/config.js';
 import { loadPdfJs } from '../src/utils/pdfjs.js';
+import { renderWithServer } from '../src/utils/server-render.js';
 import { execFileSync } from 'node:child_process';
 
 const remote = vi.hoisted(() => ({ root: '' }));
@@ -257,6 +258,24 @@ async function measurePdfJobs(target: ServerHandle) {
   const chromiumRssMb = process.platform === 'darwin' ? localChromiumMemory() : health.workers.chromiumRssMb;
   return { coldMs: cold.ms, repeated: summarize(repeated), alternating: summarize(alternating), chromiumRssMb };
 }
+
+it.skipIf(!integration)('renders a project in place over a local socket server, as facet pdf does', async () => {
+  const socket = join(directory, 'api.sock');
+  const local = await createServer(loadConfig({ socket, templatesDir: directory, cacheDir: directory, workers: '1', pdfRenderer: 'page-runtime' }));
+  try {
+    const project = join(directory, 'socket-project');
+    await cp(join(templates, 'first'), project, { recursive: true });
+    await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'socket-project', private: true }));
+    const outputDir = join(directory, 'socket-output');
+    const data = join(directory, 'socket-data.json');
+    await writeFile(data, JSON.stringify({ label: 'over the socket' }));
+    await renderWithServer({ server: { socket }, format: 'pdf', options: { template: join(project, 'report.tsx'), data, outputDir, outputName: 'first' } });
+    const pdf = await PDFDocument.load(await readFile(join(outputDir, 'first.pdf')));
+    expect(pdf.getPageCount()).toBe(2);
+  } finally {
+    await local.stop();
+  }
+}, 120_000);
 
 function localChromiumMemory(): number {
   const processes = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,comm='], { encoding: 'utf8' });

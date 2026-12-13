@@ -100,6 +100,18 @@ async function restrictRequests(page: Page, { host, runtime }: SessionOptions): 
   });
 }
 
+/**
+ * A frame's error as a RenderError. Linking fails on imports the runtime's library set does not provide,
+ * which the in-process Vite renderer can resolve, so it is BROWSER_UNSUPPORTED. Source paths lose the
+ * per-render fingerprint and revision query the frame serves them under.
+ */
+export function frameRenderError(error: { file: string; phase: string; message: string }): RenderError {
+  const plain = (text: string) => text
+    .replace(/\/src\/[a-f0-9]{64}\/([^?\s:]+)\?[^\s:]*/g, '$1')
+    .replace(/\b[a-f0-9]{64}\//g, '');
+  return new RenderError(error.phase === 'link' ? 'BROWSER_UNSUPPORTED' : 'RENDER_FAILED', `${plain(error.file)}: ${error.phase}: ${plain(error.message)}`, 422);
+}
+
 function renderSession(page: Page, context: BrowserContext, origin: string) {
   let session: string;
   let iframeUrl: string;
@@ -138,7 +150,7 @@ function renderSession(page: Page, context: BrowserContext, origin: string) {
         document.body.append(frame);
       });
     }, { origin, session, iframeUrl, message, id: randomUUID() });
-    if (response.type === 'error') throw new RenderError('RENDER_FAILED', `${response.error.file}: ${response.error.phase}: ${response.error.message}`, 422);
+    if (response.type === 'error') throw frameRenderError(response.error);
     return response;
   }
   return {

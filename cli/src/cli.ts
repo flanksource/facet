@@ -20,9 +20,11 @@ import { resolveEmbed } from './utils/embed.js';
 import { registerInspectCommand } from './commands/inspect.js';
 import { dispatchLoader } from './loaders/dispatch.js';
 import { expandRenderSizes, renderSizes } from './utils/render-sizes.js';
-import { selectRuntimes } from './runtime/chain.js';
+import { runtimeSelection, selectRuntimes } from './runtime/chain.js';
+import { parsePDFRenderer, renderPDF } from './utils/pdf-renderer.js';
 import { registerRuntimeCommands } from './commands/runtime.js';
 import { registerBrowserCommands } from './commands/browsers.js';
+import { registerServerCommands } from './commands/server.js';
 
 function numericOption(minimum: number): (value: string) => number {
   return (value: string): number => {
@@ -187,6 +189,7 @@ registerOfficeCommands({ program, addSharedOptions, ensureRenderReady, parseData
 registerInspectCommand(program);
 registerRuntimeCommands(program);
 registerBrowserCommands(program);
+registerServerCommands(program);
 
 // html command
 addSharedOptions(
@@ -238,7 +241,7 @@ addSharedOptions(
         showSlideNotes: true,
       };
       if (facetURL) {
-        await renderWithServer({ facetURL, format: 'html', options: generateOptions });
+        await renderWithServer({ server: { url: facetURL }, format: 'html', options: generateOptions });
       } else {
         const { generateHTML } = await import('./generators/html.js');
         await generateHTML(generateOptions);
@@ -314,7 +317,7 @@ addSharedOptions(
       };
       await renderSizes({ sizes, options: generateOptions, render: async (variant) => {
         if (facetURL) {
-          await renderWithServer({ facetURL, format: 'png', options: variant });
+          await renderWithServer({ server: { url: facetURL }, format: 'png', options: variant });
         } else {
           const { generatePNG } = await import('./generators/png.js');
           await generatePNG(variant);
@@ -341,6 +344,7 @@ addSharedOptions(addEmbedOptions(
     .option('--sizes <pattern>', 'Render each matching page size and append it to the filename; repeatable (quote globs)', (value: string, previous: string[]) => [...previous, value], [] as string[])
     .option('-s, --schema <file>', 'Path to JSON Schema file for data validation')
     .option('--no-validate', 'Skip data validation')
+    .option('--renderer <name>', 'auto: render through the background page-runtime server, falling back to the local Vite renderer for templates it cannot run; page-runtime: never fall back; local: always render in this process (default: auto, or FACET_RENDERER)')
     .option('--debug', 'Add layout guides and font, line-height, and block-spacing annotations')
     .option('--debug-typography', 'Append a font-size reference page to the PDF')
     .option('--page-size <size>', 'Page size override: paper/screen presets, powerpoint-wide/standard, facebook-*, linkedin-*, reddit-*, google-ads-* or WxH in mm (see docs/page-sizes.md); default: the sizes the template\'s <Document>/<Page> declare, else a4')
@@ -367,6 +371,8 @@ addSharedOptions(addEmbedOptions(
   const logger = new Logger(options.verbose);
   try {
     const facetURL = resolveFacetURL(options.facetUrl);
+    const renderer = parsePDFRenderer(options.renderer ?? process.env['FACET_RENDERER']);
+    if (facetURL && renderer === 'page-runtime') throw new Error('--renderer page-runtime starts a local server; omit --facet-url and unset FACET_URL');
     const sizes = expandRenderSizes(options.sizes);
     if (sizes.length && command.getOptionValueSource('pageSize') === 'cli') throw new Error('--sizes cannot be combined with --page-size');
     resolveEmbed({ target: 'pdf', format: options.embedFormat, size: options.embedSize });
@@ -408,10 +414,16 @@ addSharedOptions(addEmbedOptions(
       };
       await renderSizes({ sizes, options: generateOptions, render: async (variant) => {
         if (facetURL) {
-          await renderWithServer({ facetURL, format: 'pdf', options: variant });
+          await renderWithServer({ server: { url: facetURL }, format: 'pdf', options: variant });
         } else {
-          const { generatePDF } = await import('./generators/pdf.js');
-          await generatePDF(variant);
+          await renderPDF({
+            variant, renderer, logger, runtimeSelected: !!runtimeSelection(),
+            renderers: {
+              ensureServer: async () => (await import('./server/local-server.js')).ensureLocalServer({ logger }),
+              renderServer: renderWithServer,
+              renderLocal: async local => (await import('./generators/pdf.js')).generatePDF(local),
+            },
+          });
         }
       } });
     }
@@ -466,6 +478,8 @@ program
   .option('--pdf-renderer <renderer>', 'Server PDF template renderer: node or page-runtime (default: node)')
   .description('Start API server for rendering templates')
   .option('-p, --port <number>', 'Server port', '3010')
+  .option('--socket <path>', 'Serve only the render API on this owner-only Unix socket instead of a TCP port')
+  .option('--idle-timeout <ms>', 'With --socket, stop after this long without a render request; 0 never stops (default: 900000)', numericOption(0))
   .option('--templates-dir <dir>', 'Directory containing templates', '.')
   .option('--workers <count>', 'Number of browser workers', '2')
   .option('--max-renders-per-worker <count>', 'Recycle Chromium after this many renders (default: 50)', numericOption(1))
@@ -489,8 +503,11 @@ program
     options = { ...options, ...command.optsWithGlobals() };
     const logger = new Logger(options.verbose);
     try {
+      if (options.socket && command.getOptionValueSource('port') === 'cli') throw new Error('--socket replaces the TCP listener; remove --port');
       const { startServer } = await import('./server/preview.js');
       await startServer({
+        socket: options.socket,
+        idleTimeout: options.idleTimeout,
         port: options.port,
         theme: options.theme,
         themesDir: options.themesDir,

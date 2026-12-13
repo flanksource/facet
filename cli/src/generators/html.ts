@@ -74,7 +74,8 @@ export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiv
     }, async server => {
       const render = async () => {
         logger.info('Live rendering template in browser...');
-        return snapshotHTML(await server.start(), logger, { png: options.pngOptions, layout: snapshotLayout });
+        const url = await server.start();
+        return timings.measure('live-render', () => snapshotHTML(url, logger, { png: options.pngOptions, layout: snapshotLayout }));
       };
       const outputDir = resolve(process.cwd(), options.outputDir);
       return cacheLiveSnapshot ? renderCachedLiveHTML({
