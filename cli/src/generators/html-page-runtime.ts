@@ -17,8 +17,8 @@ import { BUILD_DATE, GIT_COMMIT, VERSION } from '../version-generated.js';
 /** The source size a CLI render reads into the page runtime, matching the server's default upload limit. */
 const MAX_SOURCE_BYTES = 52_428_800;
 
-/** Standalone HTML: the mount embedders measure, and only the font subsets its text uses. */
-const HTML_SNAPSHOT = { rootId: 'facet-root', pruneUnusedFonts: true } as const;
+// Text nodes omit generated content, attributes and form values that need font subsets.
+const HTML_SNAPSHOT = { rootId: 'facet-root', pruneUnusedFonts: false } as const;
 
 export interface PageRuntimeHTMLRender {
   consumerRoot: string;
@@ -74,7 +74,7 @@ export function createPageRuntimeHTMLRenderer(options: { logger: Logger; sandbox
         consumerRoot: render.consumerRoot, entryFile: render.templatePath,
         viewport: render.layout?.viewport ?? DEFAULT_PNG_VIEWPORT, pageLayout: render.layout,
         redact: render.redact, postProcessCss: render.postProcessCss, fontSize: render.fontSize, markdownArticle: true,
-        skipModules: !!render.skipModules, maxBytes: MAX_SOURCE_BYTES, signal,
+        skipModules: !!render.skipModules, maxBytes: MAX_SOURCE_BYTES, referencedOnly: true, signal,
       });
       const { worker } = await start(timings);
       const session = await worker.acquire({ trusted: render.trusted, timings, signal });
@@ -94,7 +94,11 @@ export function createPageRuntimeHTMLRenderer(options: { logger: Logger; sandbox
         logger.info('Rendering template in the page runtime...');
         const html = await timings.measure('live-render', () => session.session.render({ data, viewport: template.viewport, snapshot: HTML_SNAPSHOT, signal, timings }));
         healthy = true;
-        cache.set(key, 'text/html', Buffer.from(html));
+        try {
+          cache.set(key, 'text/html', Buffer.from(html));
+        } catch (error) {
+          logger.warn(`Could not cache HTML snapshot: ${String(error)}`);
+        }
         return html;
       } catch (error) {
         if (error instanceof RenderError && error.code === 'BROWSER_UNSUPPORTED') {

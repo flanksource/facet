@@ -64,7 +64,7 @@ async function fileReferences(path: string, source: string): Promise<string[]> {
   return imports(markdown);
 }
 
-async function isFile(path: string): Promise<boolean> {
+export async function isFile(path: string): Promise<boolean> {
   try { return (await stat(path)).isFile(); }
   catch (error) {
     if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
@@ -84,6 +84,11 @@ function within(root: string, file: string): string {
   const path = relative(root, file).split(sep).join('/');
   if (!path || path.startsWith('../') || path === '..' || path.split('/').includes('node_modules')) throw new Error(`${file}: browser export source must be within ${root}`);
   return path;
+}
+
+export async function localSourceReferences(file: string, source: string): Promise<string[]> {
+  const references = await fileReferences(file, source);
+  return Promise.all(references.filter(specifier => relativePath.test(specifier)).map(specifier => localReference(file, specifier)));
 }
 
 async function declaredDependencies(root: string, directory: string): Promise<Record<string, string>> {
