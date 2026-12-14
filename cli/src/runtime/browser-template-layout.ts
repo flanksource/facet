@@ -17,7 +17,7 @@ export function browserTemplateLayout(options: {
   defaultMarkdownPage?: boolean;
 }): string {
   const markdown = /\.mdx?$/i.test(options.page);
-  const mdx = '{React.cloneElement(children, { ...props, components: mdxComponents })}';
+  const mdx = '{React.cloneElement(children, { ...props, components: { ...mdxComponents, Icon } })}';
   const page = (options.pageLayout || options.defaultMarkdownPage) && options.themeModule === '@flanksource/facet/Theme' ? DEFAULT_MARKDOWN_PAGE : '<Page>';
   const content = markdown
     ? `<Document title={data?.title}>${page}${options.prose ? `<article className="prose">${mdx}</article>` : mdx}</Page></Document>`
@@ -25,7 +25,7 @@ export function browserTemplateLayout(options: {
   return `import React from 'react';
 import { ThemeProvider } from '@flanksource/facet/Theme';
 import { RedactPolicyProvider } from '@flanksource/facet/Classified';
-${markdown ? "import Document from '@flanksource/facet/Document';\nimport Page from '@flanksource/facet/Page';\nimport { mdxComponents } from '@flanksource/facet/MdxCodeBlock';" : ''}
+${markdown ? "import Document from '@flanksource/facet/Document';\nimport Page from '@flanksource/facet/Page';\nimport { mdxComponents } from '@flanksource/facet/MdxCodeBlock';\nimport { Icon } from '@iconify/react';" : ''}
 import * as theme from ${JSON.stringify(options.themeModule)};
 ${options.header ? "import Header from './.facet-render-header.tsx';" : ''}
 ${options.footer ? "import Footer from './.facet-render-footer.tsx';" : ''}
