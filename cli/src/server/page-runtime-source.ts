@@ -26,7 +26,7 @@ export async function redactMarkdownSource(source: string, policy: RedactPolicy 
   return String(await unified().use(remarkParse).use(remarkMdx).use(remarkFrontmatter).use(redact, policy).use(remarkStringify).process(source));
 }
 
-interface BrowserTemplate {
+export interface BrowserTemplate {
   fingerprint: string;
   page: string;
   layout: string;
@@ -81,31 +81,67 @@ function templateDependencies(files: Map<string, Buffer>, entry: string): Record
   return dependencies;
 }
 
-export async function readBrowserTemplate(options: { source: ResolvedSource; parsed: ParsedRenderRequest; skipModules: boolean; maxBytes: number; signal: AbortSignal }): Promise<BrowserTemplate> {
-  const { source, parsed } = options;
-  const page = source.entryFile.split('\\').join('/');
-  const files = await workspaceFiles({ root: source.consumerRoot, entry: page, maxBytes: options.maxBytes, redact: parsed.redact, signal: options.signal });
+export interface BrowserTemplateRequest {
+  consumerRoot: string;
+  entryFile: string;
+  /** Frame viewport the template is laid out against. */
+  viewport: BrowserLayout['viewport'];
+  /** Page sizing applied in the frame; omitted, the template keeps its natural size. */
+  pageLayout?: BrowserLayout;
+  redact?: RedactPolicy;
+  dependencies?: Record<string, string>;
+  theme?: string;
+  workspaceTheme?: ParsedRenderRequest['workspaceTheme'];
+  headerCode?: string;
+  footerCode?: string;
+  postProcessCss?: boolean;
+  fontSize?: number;
+  css?: string;
+  /** Markdown renders as an article in the default page, matching the Vite renderer's HTML. */
+  markdownArticle?: boolean;
+  skipModules: boolean;
+  maxBytes: number;
+  signal: AbortSignal;
+}
+
+/** The page runtime's view of a template project: its source files, layout and declared dependencies. */
+export async function readTemplateProject(options: BrowserTemplateRequest): Promise<BrowserTemplate> {
+  const page = options.entryFile.split('\\').join('/');
+  const files = await workspaceFiles({ root: options.consumerRoot, entry: page, maxBytes: options.maxBytes, redact: options.redact, signal: options.signal });
   if (!files.has(page) || !/\.(?:tsx?|jsx?|mjs|mdx?)$/i.test(page)) throw new RenderError('BROWSER_UNSUPPORTED', `Unsupported browser template entry ${page}`, 400);
-  const dependencies = options.skipModules ? {} : { ...templateDependencies(files, page), ...parsed.dependencies };
+  const dependencies = options.skipModules ? {} : { ...templateDependencies(files, page), ...options.dependencies };
   for (const [name, range] of Object.entries(dependencies)) {
     if (typeof range !== 'string' || !range || /[:/]/.test(range)) throw new RenderError('BROWSER_UNSUPPORTED', `Unsupported browser dependency ${name}@${String(range)}`, 400);
   }
-  const theme = parsed.workspaceTheme ?? (parsed.theme && parsed.theme !== 'facet' ? discoverThemes(process.cwd()).find(theme => theme.id === parsed.theme) : undefined);
-  if (parsed.theme && parsed.theme !== 'facet' && !theme) throw new RenderError('INVALID_REQUEST', `Unknown theme ${parsed.theme}`, 400);
-  if (parsed.workspaceTheme) dependencies[parsed.workspaceTheme.package] = parsed.workspaceTheme.version;
+  const theme = options.workspaceTheme ?? (options.theme && options.theme !== 'facet' ? discoverThemes(process.cwd()).find(theme => theme.id === options.theme) : undefined);
+  if (options.theme && options.theme !== 'facet' && !theme) throw new RenderError('INVALID_REQUEST', `Unknown theme ${options.theme}`, 400);
+  if (options.workspaceTheme) dependencies[options.workspaceTheme.package] = options.workspaceTheme.version;
   const layout = '.facet-render-layout.tsx';
-  const pageLayout = pdfSnapshotLayout({ override: parsed.pageSizeOverride, defaultSize: parsed.pdfOptions?.defaultPageSize, landscape: parsed.pdfOptions?.landscape });
+  const { pageLayout } = options;
   files.set(layout, Buffer.from(browserTemplateLayout({
-    page, themeModule: theme?.module ?? '@flanksource/facet/Theme', redact: parsed.redact,
-    header: !!parsed.headerCode, footer: !!parsed.footerCode, stylesheet: './.facet-render.css', dynamicStyles: parsed.postProcessCss !== false,
-    pageLayout: { ...pageLayout, css: '' },
+    page, themeModule: theme?.module ?? '@flanksource/facet/Theme', redact: options.redact,
+    header: !!options.headerCode, footer: !!options.footerCode, stylesheet: './.facet-render.css', dynamicStyles: options.postProcessCss !== false,
+    ...(pageLayout ? { pageLayout: { ...pageLayout, css: '' } } : {}),
+    ...(options.markdownArticle ? { prose: true, defaultMarkdownPage: true } : {}),
   })));
-  files.set('.facet-render.css', Buffer.from([pageLayout.css, parsed.fontSize == null ? undefined : fontScaleCss(parsed.fontSize), parsed.css].filter(Boolean).join('\n')));
-  if (parsed.headerCode) files.set('.facet-render-header.tsx', Buffer.from(parsed.headerCode));
-  if (parsed.footerCode) files.set('.facet-render-footer.tsx', Buffer.from(parsed.footerCode));
-  const hash = createHash('sha256').update(JSON.stringify({ page, dependencies, themeBuild: parsed.workspaceTheme?.build }));
+  files.set('.facet-render.css', Buffer.from([pageLayout?.css, options.fontSize == null ? undefined : fontScaleCss(options.fontSize), options.css].filter(Boolean).join('\n')));
+  if (options.headerCode) files.set('.facet-render-header.tsx', Buffer.from(options.headerCode));
+  if (options.footerCode) files.set('.facet-render-footer.tsx', Buffer.from(options.footerCode));
+  const hash = createHash('sha256').update(JSON.stringify({ page, dependencies, themeBuild: options.workspaceTheme?.build, viewport: options.viewport }));
   for (const path of [...files.keys()].sort()) hash.update(JSON.stringify([path, files.get(path)!.length])).update(files.get(path)!);
-  return { fingerprint: hash.digest('hex'), page, layout, dependencies, files, viewport: pageLayout.viewport };
+  return { fingerprint: hash.digest('hex'), page, layout, dependencies, files, viewport: options.viewport };
+}
+
+export async function readBrowserTemplate(options: { source: ResolvedSource; parsed: ParsedRenderRequest; skipModules: boolean; maxBytes: number; signal: AbortSignal }): Promise<BrowserTemplate> {
+  const { source, parsed } = options;
+  const pageLayout = pdfSnapshotLayout({ override: parsed.pageSizeOverride, defaultSize: parsed.pdfOptions?.defaultPageSize, landscape: parsed.pdfOptions?.landscape });
+  return readTemplateProject({
+    consumerRoot: source.consumerRoot, entryFile: source.entryFile, viewport: pageLayout.viewport, pageLayout,
+    redact: parsed.redact, dependencies: parsed.dependencies, theme: parsed.theme, workspaceTheme: parsed.workspaceTheme,
+    headerCode: parsed.headerCode, footerCode: parsed.footerCode, postProcessCss: parsed.postProcessCss,
+    fontSize: parsed.fontSize, css: parsed.css,
+    skipModules: options.skipModules, maxBytes: options.maxBytes, signal: options.signal,
+  });
 }
 
 export function publishRenderSource(origin: BrowserOrigin, source: BrowserTemplate): { open: OpenMessage; dispose: () => void } {

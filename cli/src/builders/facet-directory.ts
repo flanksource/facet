@@ -161,6 +161,16 @@ export function serializeInjectedData(data: Record<string, unknown>): string {
   return `window.__FACET_DATA__ = ${json};\n`;
 }
 
+/** The generated files that mount one template in a live workspace. */
+export interface LiveEntryFiles { entry: string; client: string; data: string; html: string }
+
+/** The workspace's own template uses the default names; another live entry is named after `name`. */
+export function liveEntryFiles(name?: string): LiveEntryFiles {
+  if (name === undefined) return { entry: 'entry.tsx', client: 'entry.client.tsx', data: 'facet-data.js', html: 'index.html' };
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`Invalid live entry name ${name}`);
+  return { entry: `entry-${name}.tsx`, client: `entry.client-${name}.tsx`, data: `facet-data-${name}.js`, html: `${name}.html` };
+}
+
 export class FacetDirectory {
   private consumerRoot: string;
   private facetRoot: string;
@@ -294,13 +304,14 @@ export class FacetDirectory {
 
 
   /**
-   * Generate entry.tsx wrapper that imports the user's template
+   * Generate the entry wrapper that imports a template: the workspace's own template into entry.tsx unless
+   * another live entry is given.
    */
-  generateEntryWrapper(): void {
-    this.logger.debug('Generating entry.tsx wrapper');
+  generateEntryWrapper(live: { templateFile: string; files: LiveEntryFiles } = { templateFile: this.templateFile, files: liveEntryFiles() }): void {
+    this.logger.debug(`Generating ${live.files.entry} wrapper`);
 
-    const templateRelPath = relative(this.consumerRoot, join(this.consumerRoot, this.templateFile));
-    const ext = this.templateFile.match(/\.[^.]+$/)?.[0] ?? '';
+    const templateRelPath = relative(this.consumerRoot, join(this.consumerRoot, live.templateFile));
+    const ext = live.templateFile.match(/\.[^.]+$/)?.[0] ?? '';
     const isMarkdown = ext === '.md' || ext === '.mdx';
     const markdownPage = this.theme && this.theme !== 'facet'
       ? '<Page>'
@@ -337,13 +348,25 @@ export default function Entry(props) {
 }
 `;
 
-    const entryPath = join(this.facetRoot, 'entry.tsx');
+    const entryPath = join(this.facetRoot, live.files.entry);
     const selected = themeEntry(this.facetRoot, this.theme);
     const themeCss = this.theme && this.theme !== 'facet' ? `import ${JSON.stringify(selected.slice(0, selected.lastIndexOf('/')) + '/styles.css')};` : '';
     const themed = entry.replace('export default function', 'function');
     writeFileSync(entryPath, `${themeCss}\nimport { ThemeProvider } from '@flanksource/facet/Theme';\nimport { ${this.theme && this.theme !== 'facet' ? 'theme' : 'facetTheme'} as selectedTheme } from ${JSON.stringify(selected)};\n${themed}\nexport default function ThemedEntry(props) { return <ThemeProvider theme={selectedTheme} options={props.data?.theme} overrides={${JSON.stringify(this.themeOverrides ?? {})}}><${isMarkdown ? 'Template' : 'Entry'} {...props} /></ThemeProvider>; }`, 'utf-8');
 
-    this.logger.debug('Generated entry.tsx');
+    this.logger.debug(`Generated ${live.files.entry}`);
+  }
+
+  /**
+   * Add another template to a prepared live workspace, served beside the first at `/<name>.html`. It shares
+   * the workspace's dependencies, Vite config and Tailwind sources, so only templates in the same directory
+   * with the same remark frontmatter belong in one workspace.
+   */
+  addLiveEntry(options: { name: string; templateFile: string; data: Record<string, unknown> }): LiveEntryFiles {
+    const files = liveEntryFiles(options.name);
+    this.generateEntryWrapper({ templateFile: options.templateFile, files });
+    this.writeLivePage({ data: options.data, mode: 'preview', files });
+    return files;
   }
 
   /**
@@ -464,45 +487,7 @@ export default defineConfig(async () => {
    */
   generateClientScaffold(data: Record<string, unknown>, mode: 'preview' | 'export' = 'preview'): void {
     this.logger.debug('Generating live-render client scaffold');
-
-    const clientEntry = mode === 'export' ? `import * as React from 'react';
-import * as ReactDOMClient from 'react-dom/client';
-import * as ReactDOM from 'react-dom';
-import Template from './entry.tsx';
-import './live-tailwind.css';
-
-void globalThis.FacetDocumentRuntime.mount({ default: Template }, [React, ReactDOMClient, ReactDOM]);
-` : `import React from 'react';
-import { createRoot } from 'react-dom/client';
-import Template from './entry.tsx';
-import './live-tailwind.css';
-
-const data = (window).__FACET_DATA__ || {};
-const root = createRoot(document.getElementById('facet-root'));
-root.render(React.createElement(Template, { data }));
-`;
-    writeFileSync(join(this.facetRoot, 'entry.client.tsx'), clientEntry, 'utf-8');
-
-    // Data is injected as a global rather than bundled so the existing
-    // --data/--data-loader loaders remain the single source of truth.
-    const dataScript = serializeInjectedData(data);
-    writeFileSync(join(this.facetRoot, 'facet-data.js'), dataScript, 'utf-8');
-
-    const indexHtml = `<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-  </head>
-  <body>
-    <div id="facet-root"></div>
-    <script src="/facet-data.js"></script>
-    <script type="module" src="/entry.client.tsx"></script>
-  </body>
-</html>
-`;
-    writeFileSync(join(this.facetRoot, 'index.html'), indexHtml, 'utf-8');
-
+    this.writeLivePage({ data, mode, files: liveEntryFiles() });
     this.copyRedactPlugin();
     const { imports, remarkArray, rehypeArray } = this.mdxPluginSource();
     const config = `
@@ -576,6 +561,47 @@ export default defineConfig(async () => {
 
     this.generatePostCSSConfig();
     this.logger.debug('Generated live-render client scaffold');
+  }
+
+  /** The client entry, injected data and HTML page that mount one live entry. */
+  private writeLivePage(options: { data: Record<string, unknown>; mode: 'preview' | 'export'; files: LiveEntryFiles }): void {
+    const { files } = options;
+    const clientEntry = options.mode === 'export' ? `import * as React from 'react';
+import * as ReactDOMClient from 'react-dom/client';
+import * as ReactDOM from 'react-dom';
+import Template from './${files.entry}';
+import './live-tailwind.css';
+
+void globalThis.FacetDocumentRuntime.mount({ default: Template }, [React, ReactDOMClient, ReactDOM]);
+` : `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import Template from './${files.entry}';
+import './live-tailwind.css';
+
+const data = (window).__FACET_DATA__ || {};
+const root = createRoot(document.getElementById('facet-root'));
+root.render(React.createElement(Template, { data }));
+`;
+    writeFileSync(join(this.facetRoot, files.client), clientEntry, 'utf-8');
+
+    // Data is injected as a global rather than bundled so the existing
+    // --data/--data-loader loaders remain the single source of truth.
+    writeFileSync(join(this.facetRoot, files.data), serializeInjectedData(options.data), 'utf-8');
+
+    const indexHtml = `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+  </head>
+  <body>
+    <div id="facet-root"></div>
+    <script src="/${files.data}"></script>
+    <script type="module" src="/${files.client}"></script>
+  </body>
+</html>
+`;
+    writeFileSync(join(this.facetRoot, files.html), indexHtml, 'utf-8');
   }
 
   /**
@@ -957,13 +983,13 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
    * folded into the build-cache key so config changes at an unchanged facet
    * version invalidate cached bundles.
    */
-  generatedConfigDigest({ pinned = false }: { pinned?: boolean } = {}): string {
+  generatedConfigDigest({ pinned = false, live = liveEntryFiles() }: { pinned?: boolean; live?: LiveEntryFiles } = {}): string {
     const hash = createHash('sha256');
     hash.update(themeFingerprint(this.facetRoot, this.theme) ?? 'facet');
     const generated = [
-      'package.json', 'runtime.json', 'entry.tsx',
+      'package.json', 'runtime.json', live.entry,
       'vite.config.ts', 'postcss.config.js', 'post-process-v4.css',
-      'vite.client.config.ts', 'entry.client.tsx', 'index.html', 'live-tailwind.css', 'facet-data.js',
+      'vite.client.config.ts', live.client, live.html, 'live-tailwind.css', live.data,
       // facet.css is the whole facet stylesheet and the SSR bundle inlines it.
       // Leaving it out meant editing facet's own CSS — or installing a patched
       // build at the same version — reused a bundle carrying the old styles,

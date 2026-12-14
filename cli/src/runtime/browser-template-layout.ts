@@ -13,10 +13,12 @@ function embedJson(value: unknown): string {
 export function browserTemplateLayout(options: {
   page: string; themeModule: string; redact?: RedactPolicy;
   header?: boolean; footer?: boolean; stylesheet?: string; dynamicStyles?: boolean; prose?: boolean; pageLayout?: BrowserLayout;
+  /** Wrap facet-themed markdown in the default A4 page even without a page layout, as the Vite renderer does. */
+  defaultMarkdownPage?: boolean;
 }): string {
   const markdown = /\.mdx?$/i.test(options.page);
   const mdx = '{React.cloneElement(children, { ...props, components: mdxComponents })}';
-  const page = options.pageLayout && options.themeModule === '@flanksource/facet/Theme' ? DEFAULT_MARKDOWN_PAGE : '<Page>';
+  const page = (options.pageLayout || options.defaultMarkdownPage) && options.themeModule === '@flanksource/facet/Theme' ? DEFAULT_MARKDOWN_PAGE : '<Page>';
   const content = markdown
     ? `<Document title={data?.title}>${page}${options.prose ? `<article className="prose">${mdx}</article>` : mdx}</Page></Document>`
     : '{children}';

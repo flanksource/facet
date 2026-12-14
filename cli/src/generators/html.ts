@@ -6,7 +6,9 @@ import { Logger } from '../utils/logger.js';
 import { DataLoader } from '../utils/data-loader.js';
 import { DataValidator } from '../utils/validator.js';
 import { buildTemplate } from '../bundler/vite-builder.js';
-import { buildDocumentBundle, withViteServer } from '../bundler/vite-server.js';
+import { buildDocumentBundle } from '../bundler/vite-server.js';
+import { selectLiveRenderer } from './live-renderer-select.js';
+import { withLiveRenderers, type LiveRenderers } from './live-renderers.js';
 import { snapshotHTML } from '../bundler/live-snapshot.js';
 import { combineHTMLAndCSS } from '../bundler/renderer.js';
 import { cascadeOrder } from '@flanksource/page-runtime/styles';
@@ -57,33 +59,46 @@ export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiv
     await validator.validate(data, options.schema);
   }
 
-  // Live render path: boot a Vite dev server, render in a real browser, snapshot
-  // the settled DOM. Required for DOM-measuring components (diagrams).
+  // Live render path: render in a real browser and snapshot the settled DOM. Required for DOM-measuring
+  // components (diagrams).
   if (shouldUseLiveRendering(options.live, resolve(consumerRoot ?? process.cwd(), templatePath))) {
     const snapshotLayout = liveLayout ?? layout;
-    const snapshot = await withViteServer({
-      templatePath,
-      data,
-      consumerRoot,
-      logger,
-      timings,
-      redact: options.redact,
-      theme: options.theme,
-      skipModules: options.skipModules,
-      clearCache: options.clearCache,
-    }, async server => {
-      const render = async () => {
-        logger.info('Live rendering template in browser...');
-        const url = await server.start();
-        return timings.measure('live-render', () => snapshotHTML(url, logger, { png: options.pngOptions, layout: snapshotLayout }));
-      };
-      const outputDir = resolve(process.cwd(), options.outputDir);
-      return cacheLiveSnapshot ? renderCachedLiveHTML({
-        consumerRoot: consumerRoot ?? process.cwd(), templatePath, layout: snapshotLayout, pngOptions: options.pngOptions,
-        ignorePaths: [join(outputDir, `${outputName}.html`), join(outputDir, `${outputName}.js`)],
-        skipModules: options.skipModules, clearCache: options.clearCache, configDigest: server.configDigest, render, logger,
-      }) : render();
-    });
+    const { renderer, reason } = selectLiveRenderer({ htmlMode: options.htmlMode, requested: options.liveRenderer, theme: options.theme });
+    logger.info(`Live renderer: ${renderer} (${reason})`);
+    const render = (renderers: LiveRenderers) => renderer === 'page-runtime'
+      ? renderers.pageRuntime.render({
+        consumerRoot: consumerRoot ?? process.cwd(), templatePath, data,
+        trusted: !source.resolvedSha && !options.sandbox, layout: snapshotLayout,
+        redact: options.redact, skipModules: options.skipModules, fontSize: options.fontSize, clearCache: options.clearCache,
+        postProcessCss: shouldPostProcessTemplateCSS(options.postProcessCss, resolve(consumerRoot ?? process.cwd(), templatePath)),
+        logger, timings,
+      })
+      : renderers.vite.withServer({
+        templatePath,
+        data,
+        consumerRoot,
+        logger,
+        timings,
+        redact: options.redact,
+        theme: options.theme,
+        skipModules: options.skipModules,
+        clearCache: options.clearCache,
+      }, async server => {
+        const render = async () => {
+          logger.info('Live rendering template in browser...');
+          const url = await server.start();
+          return timings.measure('live-render', () => snapshotHTML(url, logger, { png: options.pngOptions, layout: snapshotLayout }));
+        };
+        const outputDir = resolve(process.cwd(), options.outputDir);
+        return cacheLiveSnapshot ? renderCachedLiveHTML({
+          consumerRoot: consumerRoot ?? process.cwd(), templatePath, layout: snapshotLayout, pngOptions: options.pngOptions,
+          ignorePaths: [join(outputDir, `${outputName}.html`), join(outputDir, `${outputName}.js`)],
+          skipModules: options.skipModules, clearCache: options.clearCache, configDigest: server.configDigest, render, logger,
+        }) : render();
+      });
+    const snapshot = options.liveRenderers
+      ? await render(options.liveRenderers)
+      : await withLiveRenderers({ logger, sandbox: !!options.sandbox }, render);
     const scoped = options.cssScope ? scopeHTML(snapshot, { scopeClass: options.cssScope }) : snapshot;
     // The file is standalone, so the scale has to be in the emitted bytes.
     const html = injectFontScale(scoped, options.fontSize);
@@ -149,6 +164,30 @@ export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiv
 }
 
 export async function generateHTML(options: GenerateOptions): Promise<string> {
+  const [outputName] = await generateHTMLBatch([options]);
+  return outputName!;
+}
+
+/**
+ * Generate HTML for every template of one command. The templates share one set of live renderers: one page
+ * runtime session, and one Vite workspace and dev server per directory and settings, instead of one each.
+ */
+export async function generateHTMLBatch(batch: GenerateOptions[]): Promise<string[]> {
+  const first = batch[0];
+  if (!first) throw new Error('No templates to generate HTML from');
+  if (batch.some(options => !!options.sandbox !== !!first.sandbox)) throw new Error('Templates of one HTML batch must share the --sandbox setting');
+  const logger = new Logger(first.verbose);
+  return withLiveRenderers({ logger, sandbox: !!first.sandbox }, async liveRenderers => {
+    const outputNames: string[] = [];
+    for (const options of batch) {
+      logger.info(`Generating HTML from template: ${options.template}`);
+      outputNames.push(await writeHTML({ ...options, liveRenderers: options.liveRenderers ?? liveRenderers }));
+    }
+    return outputNames;
+  });
+}
+
+async function writeHTML(options: GenerateOptions): Promise<string> {
   const { html, outputName, script } = options.htmlMode === 'inline'
     ? await renderInlineArtifact(options)
     : await renderLiveArtifact(options);

@@ -25,6 +25,7 @@ import { parsePDFRenderer, renderPDF } from './utils/pdf-renderer.js';
 import { registerRuntimeCommands } from './commands/runtime.js';
 import { registerBrowserCommands } from './commands/browsers.js';
 import { registerServerCommands } from './commands/server.js';
+import { parseLiveRenderer, type LiveRenderer } from './generators/live-renderer-select.js';
 
 function numericOption(minimum: number): (value: string) => number {
   return (value: string): number => {
@@ -48,6 +49,14 @@ function fontSizeOption(value: string): number {
 function viewportOption(value: string): PNGViewport {
   try {
     return parsePNGViewport(value, '--viewport');
+  } catch (error) {
+    throw new InvalidArgumentError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function liveRendererOption(value: string): LiveRenderer {
+  try {
+    return parseLiveRenderer(value);
   } catch (error) {
     throw new InvalidArgumentError(error instanceof Error ? error.message : String(error));
   }
@@ -200,6 +209,7 @@ addSharedOptions(
     .option('--inline', 'Export a rendered HTML snapshot with inline styles')
     .option('--bundle', 'Put the live template and runtime in a sibling JavaScript file (automatic for local or dirty runtimes)')
     .option('--runtime-origin <url>', 'Link the live document runtime from this Facet server using a clean npm runtime')
+    .option('--live-renderer <renderer>', 'Renderer for --inline --live snapshots: page-runtime (default; one warm browser session for every template) or vite (a dev server per template directory; needed for installed themes and imports the page runtime cannot link)', liveRendererOption)
     .option('--css-scope <prefix>', 'CSS scope prefix for scoped HTML generation')
     .option('-s, --schema <file>', 'Path to JSON Schema file for data validation')
     .option('--no-validate', 'Skip data validation')
@@ -212,11 +222,11 @@ addSharedOptions(
     if (options.inline && options.bundle) throw new Error('Choose either --inline or --bundle');
     if (options.runtimeOrigin && (options.inline || options.bundle)) throw new Error('--runtime-origin requires linked HTML');
     if (options.lint) await lintTemplatesBeforeRender(templates, logger, options.verbose);
+    if (options.liveRenderer && !(options.inline && options.live)) throw new Error('--live-renderer applies to --inline --live renders');
     await ensureRenderReady('html', { ...options, live: options.inline && options.live, facetURL }, logger);
-    for (const template of templates) {
-      logger.info(`Generating HTML from template: ${template}`);
+    const batch = templates.map((template): GenerateOptions => {
       const { outputDir, outputName } = resolveOutput(options.output);
-      const generateOptions: GenerateOptions = {
+      return {
         template,
         data: options.data,
         dataLoader: options.dataLoader,
@@ -235,18 +245,23 @@ addSharedOptions(
         skipModules: options.skipModules,
         redact: parseRedactAllow(options.allow ?? []),
         live: options.live,
+        liveRenderer: options.liveRenderer,
         postProcessCss: options.postProcessCss,
         fontSize: options.fontSize,
         theme: options.theme,
         sandbox: options.sandbox,
         showSlideNotes: true,
       };
-      if (facetURL) {
+    });
+    if (facetURL) {
+      if (options.liveRenderer) throw new Error('--live-renderer requires local rendering; unset FACET_URL and omit --facet-url');
+      for (const generateOptions of batch) {
+        logger.info(`Generating HTML from template: ${generateOptions.template}`);
         await renderWithServer({ server: { url: facetURL }, format: 'html', options: generateOptions });
-      } else {
-        const { generateHTML } = await import('./generators/html.js');
-        await generateHTML(generateOptions);
       }
+    } else {
+      const { generateHTMLBatch } = await import('./generators/html.js');
+      await generateHTMLBatch(batch);
     }
 
     logger.success('HTML generated!');
@@ -284,7 +299,8 @@ addSharedOptions(
     if (sizes.length && options.viewport) throw new Error('--sizes cannot be combined with --viewport');
     if (options.lint) await lintTemplatesBeforeRender(templates, logger, options.verbose);
     await ensureRenderReady('png', { ...options, facetURL }, logger);
-    for (const template of templates) {
+    const { withLiveRenderers } = await import('./generators/live-renderers.js');
+    await withLiveRenderers({ logger, sandbox: !!options.sandbox }, async liveRenderers => { for (const template of templates) {
       logger.info(`Generating PNG from template: ${template}`);
       const { outputDir, outputName } = resolveOutput(options.output);
       const generateOptions: GenerateOptions = {
@@ -321,10 +337,10 @@ addSharedOptions(
           await renderWithServer({ server: { url: facetURL }, format: 'png', options: variant });
         } else {
           const { generatePNG } = await import('./generators/png.js');
-          await generatePNG(variant);
+          await generatePNG({ ...variant, liveRenderers });
         }
       } });
-    }
+    } });
 
     logger.success('PNG generated!');
     process.exit(0);
@@ -379,7 +395,8 @@ addSharedOptions(addEmbedOptions(
     resolveEmbed({ target: 'pdf', format: options.embedFormat, size: options.embedSize });
     if (options.lint) await lintTemplatesBeforeRender(templates, logger, options.verbose);
     await ensureRenderReady('pdf', { ...options, facetURL }, logger);
-    for (const template of templates) {
+    const { withLiveRenderers } = await import('./generators/live-renderers.js');
+    await withLiveRenderers({ logger, sandbox: !!options.sandbox }, async liveRenderers => { for (const template of templates) {
       logger.info(`Generating PDF from template: ${template}`);
       const { outputDir, outputName } = resolveOutput(options.output);
       const generateOptions: GenerateOptions = {
@@ -423,12 +440,12 @@ addSharedOptions(addEmbedOptions(
               loadData: async local => new (await import('./utils/data-loader.js')).DataLoader(logger).load(local),
               ensureServer: async () => (await import('./server/local-server.js')).ensureLocalServer({ logger }),
               renderServer: renderWithServer,
-              renderLocal: async local => (await import('./generators/pdf.js')).generatePDF(local),
+              renderLocal: async local => (await import('./generators/pdf.js')).generatePDF({ ...local, liveRenderers }),
             },
           });
         }
       } });
-    }
+    } });
 
     logger.success('PDF generated!');
     process.exit(0);
