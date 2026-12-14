@@ -70,6 +70,10 @@ export interface GenerateOptions {
    * Required for templates using DOM-measuring components (diagrams/react-xarrows).
    */
   live?: boolean;
+  /** Renderer for a live inline HTML snapshot; the default picks one from the other options (see selectLiveRenderer). */
+  liveRenderer?: import('./generators/live-renderer-select.js').LiveRenderer;
+  /** Live renderers shared by the templates of one command, which owns and closes them; omitted, the render starts its own. */
+  liveRenderers?: import('./generators/live-renderers.js').LiveRenderers;
   /** Rebuild CSS after rendering so data-dependent class names are included. */
   postProcessCss?: boolean;
   /** Run the SSR loader inside a sandbox-runtime jail (path to settings, or true for the default). */

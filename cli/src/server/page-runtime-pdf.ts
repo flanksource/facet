@@ -73,7 +73,7 @@ async function renderOnWorker(options: { job: Job; source: ResolvedSource; templ
       healthy = true;
       return { content: hit.data, templateName: source.templateName, key };
     }
-    const snapshot = await session.session.render({ data: parsed.data as JsonValue, viewport: template.viewport, signal, timings });
+    const snapshot = await session.session.render({ data: parsed.data as JsonValue, viewport: template.viewport, snapshot: { rootId: null, pruneUnusedFonts: false }, signal, timings });
     signal.throwIfAborted();
     const html = injectFontScale(snapshot, parsed.fontSize);
     const content = await waitForAbortable(renderBinary({ browser: worker.browser, html, parsed, timings, logger, progress, consumerRoot: source.consumerRoot }), signal);

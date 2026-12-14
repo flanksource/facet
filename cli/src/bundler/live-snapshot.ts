@@ -139,7 +139,7 @@ function makeSelfContained(html: string): string {
   // CWE-116 / js/incomplete-multi-character-sanitization).
   const patterns = [
     /<script\b[^>]*\btype=["']module["'][^>]*>[\s\S]*?<\/script>/gi,
-    /<script\b[^>]*\bsrc=["'][^"']*facet-data\.js["'][^>]*><\/script>/gi,
+    /<script\b[^>]*\bsrc=["'][^"']*facet-data(?:-[a-z0-9-]+)?\.js["'][^>]*><\/script>/gi,
   ];
   let out = html;
   for (const pattern of patterns) {

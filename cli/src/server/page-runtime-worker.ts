@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import type { Browser, BrowserContext, Page } from 'puppeteer-core';
+import type { BrowserContext, Page } from 'puppeteer-core';
 import type { BridgeEnvelope, FrameMessage, HostMessage, JsonValue, OpenMessage } from '@flanksource/page-runtime/schema';
+import type { RenderBrowser } from '../browser/chrome.js';
 import { startBrowserOrigin, type BrowserOrigin } from '../runtime/browser-origin.js';
 import { discoverThemes } from '../builders/themes.js';
 import { waitForAbortable } from '../utils/abort-lock.js';
 import type { RenderTimings } from '../utils/performance.js';
 import { RenderError } from './errors.js';
-import { preparePDFSnapshot } from './page-runtime-snapshot.js';
+import { prepareSnapshot } from './page-runtime-snapshot.js';
 import type { BuiltWorkspaceTheme } from './workspace-themes.js';
 
 type Prepared = Extract<FrameMessage, { type: 'prepared-render' }>;
@@ -25,7 +26,7 @@ export async function startPageRuntimeHost() {
   try {
     const runtime = await startBrowserOrigin({ hostOrigin: host, themeRoots: discoverThemes(process.cwd()).map(theme => theme.root), renderJobs: true });
     return {
-      initialize: (browser: Browser) => initializeWorker({ browser, host, runtime }),
+      initialize: (browser: RenderBrowser) => initializeWorker({ browser, host, runtime }),
       close: async () => {
         server.closeAllConnections();
         await Promise.all([runtime.close(), new Promise<void>(resolve => server.close(() => resolve()))]);
@@ -38,7 +39,7 @@ export async function startPageRuntimeHost() {
 }
 
 export type PageRuntimeWorker = Awaited<ReturnType<typeof initializeWorker>>;
-type SessionOptions = { browser: Browser; host: string; runtime: BrowserOrigin };
+type SessionOptions = { browser: RenderBrowser; host: string; runtime: BrowserOrigin };
 
 async function initializeWorker(options: SessionOptions) {
   let warm: Awaited<ReturnType<typeof createSession>> | undefined = await createSession(options);
@@ -84,7 +85,7 @@ async function createSession(options: SessionOptions) {
     await session.boot();
     return session;
   } catch (error) {
-    if (options.browser.connected) await context.close();
+    if (context.browser().connected) await context.close();
     throw error;
   }
 }
@@ -164,15 +165,16 @@ function renderSession(page: Page, context: BrowserContext, origin: string) {
       if (ready.type !== 'prepared-render' || ready.navigate) throw new Error('Runtime opened a frame with the wrong dependency lock');
       return ready;
     },
-    async render(options: { data: JsonValue; viewport: { width: number; height: number }; signal: AbortSignal; timings: RenderTimings }): Promise<string> {
+    /** How the settled snapshot is prepared; see prepareSnapshot. */
+    async render(options: { data: JsonValue; viewport: { width: number; height: number }; snapshot: Parameters<typeof prepareSnapshot>[1]; signal: AbortSignal; timings: RenderTimings }): Promise<string> {
       await page.bringToFront();
       await page.setViewport(options.viewport);
       const result = await waitForAbortable(exchange({ type: 'render', data: options.data }), options.signal);
-      if (result.type !== 'rendered') throw new Error('Runtime did not return the requested PDF snapshot');
+      if (result.type !== 'rendered') throw new Error('Runtime did not return the requested snapshot');
       options.timings.record('runtime-modules', result.modulesMs);
       options.timings.record('runtime-readiness', result.readinessMs);
       options.timings.record('runtime-snapshot', result.snapshotMs);
-      return waitForAbortable(options.timings.measure('runtime-snapshot', () => page.evaluate(preparePDFSnapshot, result.html)), options.signal);
+      return waitForAbortable(options.timings.measure('runtime-snapshot', () => page.evaluate(prepareSnapshot, result.html, options.snapshot)), options.signal);
     },
     close: async () => { if (page.browser().connected) await context.close(); },
   };

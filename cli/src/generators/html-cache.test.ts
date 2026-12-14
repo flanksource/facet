@@ -7,9 +7,12 @@ import { generateHTML } from './html.js';
 const state = vi.hoisted(() => ({ runtime: 'first-runtime', snapshot: vi.fn() }));
 vi.mock('../bundler/live-snapshot.js', () => ({ snapshotHTML: state.snapshot }));
 vi.mock('../bundler/vite-server.js', () => ({
-  withViteServer: async (options: { data: Record<string, unknown> }, render: (server: {
-    start: () => Promise<string>; configDigest: () => string;
-  }) => Promise<unknown>) => render({ start: async () => 'http://localhost', configDigest: () => JSON.stringify([state.runtime, options.data]) }),
+  createViteServerBatch: () => ({
+    withServer: async (options: { data: Record<string, unknown> }, render: (server: {
+      start: () => Promise<string>; configDigest: () => string;
+    }) => Promise<unknown>) => render({ start: async () => 'http://localhost', configDigest: () => JSON.stringify([state.runtime, options.data]) }),
+    close: async () => {},
+  }),
 }));
 
 let scratch: string;
@@ -39,7 +42,7 @@ async function render(name: string, options: { clearCache?: boolean; data?: stri
   const outputDir = join(scratch, name);
   const output = await generateHTML({
     template: join(project, 'diagram.tsx'), outputDir, outputName: name, outputNameField: 'name',
-    htmlMode: 'inline', live: true, verbose: false, validate: false, ...options,
+    htmlMode: 'inline', live: true, liveRenderer: 'vite', verbose: false, validate: false, ...options,
   });
   return readFileSync(join(outputDir, `${output}.html`), 'utf8');
 }
@@ -101,7 +104,7 @@ describe('inline live HTML caching', () => {
     const output = join(project, 'generated');
     const generate = () => generateHTML({
       template: join(project, 'diagram.tsx'), outputDir: output, outputName, outputNameField: 'name',
-      htmlMode: 'inline', live: true, verbose: false, validate: false,
+      htmlMode: 'inline', live: true, liveRenderer: 'vite', verbose: false, validate: false,
     });
     await generate();
     await generate();
@@ -114,7 +117,7 @@ describe('inline live HTML caching', () => {
     writeFileSync(join(output, 'helper.tsx'), 'export const label = "original";');
     const generate = () => generateHTML({
       template: join(project, 'diagram.tsx'), outputDir: output, outputName: 'inside', outputNameField: 'name',
-      htmlMode: 'inline', live: true, verbose: false, validate: false,
+      htmlMode: 'inline', live: true, liveRenderer: 'vite', verbose: false, validate: false,
     });
     await generate();
     writeFileSync(join(output, 'helper.tsx'), 'export const label = "updated";');

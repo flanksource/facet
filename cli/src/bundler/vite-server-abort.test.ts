@@ -9,6 +9,7 @@ vi.mock('../builders/facet-directory.js', () => ({
     generateEntryWrapper() {} generateTsConfig() {} generateClientScaffold() {}
     getFacetRoot() { return process.cwd(); }
   },
+  liveEntryFiles: () => ({ entry: 'entry.tsx', client: 'entry.client.tsx', data: 'facet-data.js', html: 'index.html' }),
 }));
 vi.mock('../utils/frontmatter.js', () => ({ readRemarkFrontmatter: () => undefined }));
 vi.mock('./vite-builder.js', () => ({ prepareModules: async () => {} }));
