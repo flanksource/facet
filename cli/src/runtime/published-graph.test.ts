@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { libraryCode, writePublishedRuntime } from '../../test/fixtures/published-runtime.js';
-import { clicky, facet } from './layers.js';
+import { catalogPackage, catalogVersion, clicky, facet } from './layers.js';
 import { linkRuntimeModules, readPublishedGraph } from './published-graph.js';
 
 const clickyVersion = '1.5.0';
@@ -89,6 +90,41 @@ describe('readPublishedGraph across independent runtime roots', () => {
       right: served(graph, 'right-pad'),
       leftVersion: graph.versions['left-pad'],
     }).toEqual({ left: 'export default "clicky left-pad";', right: 'export default "facet right-pad";', leftVersion: '1.3.0' });
+  });
+});
+
+describe('readPublishedGraph catalog files shared by several runtimes', () => {
+  const sha384 = (code: string) => `sha384-${createHash('sha384').update(code).digest('base64')}`;
+  const shared = { specifier: '@vercel/oidc', package: '@vercel/oidc', version: '3.2.0', layer: 'clicky-ui' };
+  const target = `${catalogPackage}@${catalogVersion}/clicky-ui/@vercel/oidc.mjs`;
+
+  it('composes runtimes whose builds of one package file differ, taking the file and its digest from the lowest runtime', () => {
+    const lowest = 'export default "oidc built by the lowest runtime";';
+    const higher = 'export default "oidc built by the bundled runtime";';
+    const clickyRoot = runtime('clicky', { libraries: [clicky], catalog: { ...shared, code: lowest } });
+    const facetRoot = runtime('facet', { libraries: [facet] });
+    const bundledRoot = runtime('bundled', { libraries: [], catalog: { ...shared, code: higher } });
+
+    const graph = readPublishedGraph([{ directory: clickyRoot }, { directory: facetRoot }, { directory: bundledRoot }]);
+
+    expect({
+      served: served(graph, '@vercel/oidc'),
+      composedDigest: graph.integrity[target],
+      catalogDigest: graph.catalog.integrity[target],
+    }).toEqual({ served: lowest, composedDigest: sha384(lowest), catalogDigest: sha384(lowest) });
+  });
+
+  it('still rejects a runtime whose catalog contradicts the digest of a library file', () => {
+    const clickyRoot = runtime('clicky', { libraries: [clicky] });
+    const facetRoot = runtime('facet', { libraries: [facet] });
+    const projectRoot = runtime('project', { libraries: [] });
+    const layersPath = join(projectRoot, 'runtime-layers.json');
+    const layers = JSON.parse(readFileSync(layersPath, 'utf8'));
+    layers.browserCatalog.integrity[`${facet}@1.0.0/entry.mjs`] = sha384('export default "tampered";');
+    writeFileSync(layersPath, JSON.stringify(layers));
+
+    expect(() => readPublishedGraph([{ directory: clickyRoot }, { directory: facetRoot }, { directory: projectRoot }]))
+      .toThrow(`Conflicting runtime export integrity for ${facet}@1.0.0/entry.mjs`);
   });
 });
 

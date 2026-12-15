@@ -86,13 +86,18 @@ export function readPublishedGraph(roots: RuntimeRoot[]) {
     for (const [name, version] of Object.entries(layers.versions)) versions[name] ??= version;
   }
   const catalog: RuntimeLayers['browserCatalog'] = { versions: {}, imports: {}, scopes: {}, remaps: {}, integrity: {} };
+  const libraryFiles = new Set(Object.keys(composed.integrity));
   for (const { layers } of opened) {
-    applyRuntimeExports(layers.browserCatalog, composed, { ...versions });
+    // A catalog file two runtimes both built is served from the lowest one (see publishedFile), so its digest stands;
+    // only the digests of library files, which come from one owning runtime, must agree.
+    const supersededBelow = (path: string) => !libraryFiles.has(path) && Object.hasOwn(composed.integrity, path);
+    const own = Object.fromEntries(Object.entries(layers.browserCatalog.integrity).filter(([path]) => !supersededBelow(path)));
+    applyRuntimeExports({ ...layers.browserCatalog, integrity: own }, composed, { ...versions });
     const { imports, scopes, remaps, integrity, versions: exported } = layers.browserCatalog;
     for (const [name, target] of Object.entries(imports)) catalog.imports[name] ??= target;
     for (const [scope, table] of Object.entries(scopes)) for (const [name, target] of Object.entries(table)) (catalog.scopes[scope] ??= {})[name] ??= target;
     for (const [path, target] of Object.entries(remaps)) catalog.remaps[path] ??= target;
-    Object.assign(catalog.integrity, integrity);
+    for (const [path, digest] of Object.entries(integrity)) catalog.integrity[path] ??= digest;
     for (const [name, version] of Object.entries(exported)) catalog.versions[name] ??= version;
   }
   const barrels = publishedBarrels(opened);
