@@ -2,10 +2,10 @@ import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { xarrowPropsType } from 'react-xarrows';
 import { COLORS } from './colors';
 import { useDiagramLayout } from './context';
-import { measureArrow, type ArrowGeometry, type LabelPoint } from './geometry';
+import { measureArrow, type Anchor, type ArrowGeometry, type LabelPoint } from './geometry';
 
 export type ArrowVariant = 'primary' | 'secondary' | 'er' | 'bidirectional';
-export type ArrowLabelPosition = 'center' | 'top' | 'bottom';
+export type ArrowLabelPosition = 'center' | 'top' | 'above' | 'bottom';
 
 type VariantProps = Pick<
   xarrowPropsType,
@@ -48,7 +48,12 @@ export function variantProps(variant: ArrowVariant): VariantProps {
   }
 }
 
-export interface ArrowProps extends Omit<xarrowPropsType, keyof VariantProps | 'start' | 'end'> {
+export interface ArrowProps extends Omit<xarrowPropsType, keyof VariantProps | 'start' | 'end' | 'path' | 'startAnchor' | 'endAnchor'> {
+  path?: xarrowPropsType['path'] | 'elbow';
+  startAnchor?: Anchor;
+  endAnchor?: Anchor;
+  clearance?: number;
+  labelGap?: number;
   from: string;
   to: string;
   variant?: ArrowVariant;
@@ -94,7 +99,9 @@ function ArrowLabel({
   children,
   point,
   position,
+  gap,
 }: {
+  gap: number;
   children: React.ReactNode;
   point: LabelPoint;
   position: ArrowLabelPosition;
@@ -115,11 +122,12 @@ function ArrowLabel({
     return () => observer.disconnect();
   }, [children]);
   if (children == null) return null;
-  const offset = position === 'center' ? 0 : Math.abs(point.normal.x) * size.width / 2 + Math.abs(point.normal.y) * size.height / 2 + 4;
+  const offset = position === 'center' ? 0 : Math.abs(point.normal.x) * size.width / 2 + Math.abs(point.normal.y) * size.height / 2 + gap;
   const side = position === 'bottom' ? -1 : 1;
   return (
     <div
       ref={ref}
+      data-facet-arrow-label=""
       style={{
         display: 'table',
         left: point.x + point.normal.x * offset * side,
@@ -143,6 +151,8 @@ export default function Arrow({
   endAnchor,
   labels,
   labelPosition = 'center',
+  labelGap = 4,
+  clearance,
   path = 'smooth',
   gridBreak,
   curveness,
@@ -176,6 +186,8 @@ export default function Arrow({
   const resolvedTailSize = tailSize ?? 4;
   const resolvedHeadShape = headShape ?? preset.headShape ?? 'arrow1';
   const resolvedTailShape = tailShape ?? preset.tailShape ?? 'arrow1';
+  if (!Number.isFinite(labelGap) || labelGap < 0) throw new Error('Arrow labelGap must be non-negative');
+  if (clearance !== undefined && (!Number.isFinite(clearance) || clearance <= 0)) throw new Error('Arrow clearance must be positive');
   const resolvedShowHead = showHead ?? preset.showHead ?? true;
   const resolvedShowTail = showTail ?? preset.showTail ?? false;
   const resolvedDash = dashness ?? preset.dashness;
@@ -187,6 +199,7 @@ export default function Arrow({
   useLayoutEffect(() => {
     const root = rootRef.current;
     setGeometry(root ? measureArrow({
+      clearance: path === 'elbow' ? Math.max(clearance ?? 16, resolvedHeadSize * resolvedStroke) : clearance,
       curveness: resolvedCurveness,
       endAnchor,
       from,
@@ -197,6 +210,9 @@ export default function Arrow({
       to,
     }) : null);
   }, [
+    clearance,
+    resolvedHeadSize,
+    resolvedStroke,
     endAnchor,
     from,
     gridBreak,
@@ -221,6 +237,11 @@ export default function Arrow({
       data-facet-arrow-ready={geometry ? 'true' : 'false'}
       data-facet-from={from}
       data-facet-to={to}
+      data-facet-route={geometry && JSON.stringify({
+        path, start: geometry.start, end: geometry.end,
+        head: resolvedShowHead ? typeof resolvedHeadShape === 'string' ? resolvedHeadShape : 'custom' : 'none',
+        tail: resolvedShowTail ? typeof resolvedTailShape === 'string' ? resolvedTailShape : 'custom' : 'none',
+      })}
       style={{
         inset: 0,
         pointerEvents: 'none',
@@ -245,7 +266,7 @@ export default function Arrow({
                 markerUnits="strokeWidth"
                 markerWidth={resolvedHeadSize}
                 orient="auto"
-                refX="0.9"
+                refX="1"
                 refY="0.5"
                 viewBox="0 0 1 1"
               >
@@ -261,7 +282,7 @@ export default function Arrow({
                 markerUnits="strokeWidth"
                 markerWidth={resolvedTailSize}
                 orient="auto-start-reverse"
-                refX="0.1"
+                refX="1"
                 refY="0.5"
                 viewBox="0 0 1 1"
               >
@@ -294,9 +315,9 @@ export default function Arrow({
               )}
             </path>
           </svg>
-          <ArrowLabel point={geometry.labelStart} position={labelPosition}>{parsedLabels.start}</ArrowLabel>
-          <ArrowLabel point={geometry.labelMiddle} position={labelPosition}>{parsedLabels.middle}</ArrowLabel>
-          <ArrowLabel point={geometry.labelEnd} position={labelPosition}>{parsedLabels.end}</ArrowLabel>
+          <ArrowLabel point={geometry.labelStart} position={labelPosition} gap={labelGap}>{parsedLabels.start}</ArrowLabel>
+          <ArrowLabel point={geometry.labelMiddle} position={labelPosition} gap={labelGap}>{parsedLabels.middle}</ArrowLabel>
+          <ArrowLabel point={geometry.labelEnd} position={labelPosition} gap={labelGap}>{parsedLabels.end}</ArrowLabel>
         </>
       )}
     </div>

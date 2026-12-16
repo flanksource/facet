@@ -22,7 +22,7 @@ export interface ChainLink {
   runtime?: NamedRuntime;
 }
 
-/** A project runtime composed on top of the libraries: it provides only packages the chain does not. */
+/** A project runtime composed on top of the libraries. */
 export interface ProjectLink {
   name: string;
   version: string;
@@ -222,8 +222,8 @@ export async function resolveRuntimeChain(options?: { cache?: string; bundled?: 
     if (!projects.some(existing => existing.root === project.root)) projects.push(project);
   }
   roots.push(...projects.map(project => ({ directory: project.root, libraries: [] })));
-  if (!roots.some(root => root.directory === bundled)) roots.push({ directory: bundled, libraries: [] });
-  const id = createHash('sha256').update(JSON.stringify({ contract: RUNTIME_CONTRACT, roots, tools: bundled })).digest('hex');
+  if (!roots.some(root => root.directory === bundled)) roots.unshift({ directory: bundled, libraries: [] });
+  const id = graphId(roots, bundled);
   const label = [
     ...links.map(link => `${link.library}@${link.version} (${link.source === 'default' ? `cache default, ${link.mode === 'link' ? 'linked' : 'installed'}` : link.source === 'store' ? 'cache' : link.source})`),
     ...projects.map(project => `${project.name}@${project.version}`),
@@ -244,16 +244,15 @@ export function registeredProjectRuntimes(dependencies: Record<string, string>, 
   });
 }
 
-/**
- * The chain with `extra` layers composed above its libraries and projects, below the tools-only bundled
- * runtime; the id changes with them, so the composed graph is cached per combination.
- */
+function graphId(roots: RuntimeRoot[], tools: string): string {
+  const directories = roots.map(({ directory, libraries }) => ({ directory, libraries }));
+  return createHash('sha256').update(JSON.stringify({ contract: RUNTIME_CONTRACT, precedence: 'highest', roots: directories, tools })).digest('hex');
+}
+
+/** Extra layers take precedence over the existing catalogs. */
 export function extendRuntimeChain(chain: RuntimeChain, extra: RuntimeRoot[]): RuntimeChain {
-  const tools = chain.roots.findIndex(root => root.directory === chain.tools && !root.libraries?.length);
-  const at = tools === -1 ? chain.roots.length : tools;
-  const roots = [...chain.roots.slice(0, at), ...extra, ...chain.roots.slice(at)];
-  const id = createHash('sha256').update(JSON.stringify({ contract: RUNTIME_CONTRACT, roots: roots.map(({ directory, libraries }) => ({ directory, libraries })), tools: chain.tools })).digest('hex');
-  return { ...chain, id, roots };
+  const roots = [...chain.roots, ...extra];
+  return { ...chain, id: graphId(roots, chain.tools), roots };
 }
 
 /** Identifies the runtimes a render uses. */

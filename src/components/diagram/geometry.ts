@@ -1,9 +1,13 @@
 import type { xarrowPropsType } from 'react-xarrows';
 
-type Anchor = xarrowPropsType['startAnchor'];
+import { elbowRoute } from './elbow';
+
+type AnchorName = AnchorPosition | 'auto';
+type EdgeAnchor = AnchorName | { position: AnchorName; offset?: Partial<Point>; alignTo?: string; inset?: number };
+export type Anchor = EdgeAnchor | EdgeAnchor[] | undefined;
 type AnchorPosition = 'left' | 'right' | 'top' | 'bottom' | 'middle';
 
-interface Point {
+export interface Point {
   x: number;
   y: number;
 }
@@ -12,33 +16,45 @@ export interface LabelPoint extends Point {
   normal: Point;
 }
 
-interface PositionedAnchor extends Point {
+export interface PositionedAnchor extends Point {
   position: AnchorPosition;
+  offset: Point;
+  alignTo?: string;
+  inset?: number;
 }
 
 export interface ArrowGeometry {
-  end: Point;
+  end: PositionedAnchor;
   labelEnd: LabelPoint;
   labelMiddle: LabelPoint;
   labelStart: LabelPoint;
   path: string;
-  start: Point;
+  start: PositionedAnchor;
 }
 
 const AUTO_ANCHORS: AnchorPosition[] = ['left', 'right', 'top', 'bottom'];
 
-function anchorCandidates(anchor: Anchor): Array<{
+function anchorCandidates(anchor: Anchor, root: HTMLElement): Array<{
   position: AnchorPosition;
   offset: Point;
+  aligned?: LocalRect;
+  alignTo?: string;
+  inset?: number;
 }> {
-  const values = anchor === undefined ? ['auto'] : Array.isArray(anchor) ? anchor : [anchor];
+  const values: EdgeAnchor[] = anchor === undefined ? ['auto'] : Array.isArray(anchor) ? anchor : [anchor];
   return values.flatMap((value) => {
+    const alignTo = typeof value === 'object' && 'alignTo' in value ? value.alignTo : undefined;
+    const inset = typeof value === 'object' && 'inset' in value ? value.inset : undefined;
+    const element = alignTo && root.ownerDocument.getElementById(alignTo);
+    if (alignTo && !element) throw new Error(`Missing arrow alignment target #${alignTo}`);
+    if (alignTo && inset !== undefined) throw new Error('Use either alignTo or inset on an anchor');
+    const aligned = element ? localRect(element, root) ?? undefined : undefined;
     const position = typeof value === 'string' ? value : value.position;
     const offset = typeof value === 'string'
       ? { x: 0, y: 0 }
       : { x: value.offset?.x ?? 0, y: value.offset?.y ?? 0 };
     const positions = position === 'auto' ? AUTO_ANCHORS : [position as AnchorPosition];
-    return positions.map((candidate) => ({ position: candidate, offset }));
+    return positions.map((candidate) => ({ position: candidate, offset, aligned, alignTo, inset }));
   });
 }
 
@@ -88,8 +104,23 @@ function pointForAnchor(
     right: { x: left + rect.width, y: top + rect.height / 2 },
     top: { x: left + rect.width / 2, y: top },
   };
+  const point = points[candidate.position];
+  const { aligned, inset } = candidate;
+  const side = candidate.position === 'left' || candidate.position === 'right';
+  if (aligned || inset !== undefined) {
+    const axis = side ? 'y' : 'x';
+    point[axis] = aligned
+      ? side ? aligned.top + aligned.height / 2 : aligned.left + aligned.width / 2
+      : (side ? top : left) + inset!;
+    if (point[axis] < (side ? top : left) || point[axis] > (side ? rect.bottom : rect.right)) {
+      throw new Error(`Arrow alignment lies outside the ${candidate.position} edge`);
+    }
+  }
   return {
     position: candidate.position,
+    offset: candidate.offset,
+    alignTo: candidate.alignTo,
+    inset,
     x: points[candidate.position].x + candidate.offset.x,
     y: points[candidate.position].y + candidate.offset.y,
   };
@@ -100,15 +131,9 @@ function distance(from: Point, to: Point): number {
 }
 
 function closestAnchors(
-  startRect: LocalRect,
-  endRect: LocalRect,
-  startAnchor: Anchor,
-  endAnchor: Anchor,
+  starts: PositionedAnchor[],
+  ends: PositionedAnchor[],
 ): [PositionedAnchor, PositionedAnchor] {
-  const starts = anchorCandidates(startAnchor)
-    .map((candidate) => pointForAnchor(startRect, candidate));
-  const ends = anchorCandidates(endAnchor)
-    .map((candidate) => pointForAnchor(endRect, candidate));
   let closest: [PositionedAnchor, PositionedAnchor] = [starts[0], ends[0]];
   for (const start of starts) {
     for (const end of ends) {
@@ -173,12 +198,18 @@ function pointAlong(points: Point[], ratio: number): LabelPoint {
   return { ...point, normal: { x: 0, y: -1 } };
 }
 
+function serializePath(points: Point[]) {
+  return points.filter((point, i) => i === 0 || distance(point, points[i - 1]) > 0)
+    .map((point, i) => `${i === 0 ? 'M' : 'L'} ${point.x} ${point.y}`).join(' ');
+}
+
 export function measureArrow(options: {
   curveness: number;
   endAnchor: Anchor;
   from: string;
   gridBreak?: string;
-  path: xarrowPropsType['path'];
+  path: xarrowPropsType['path'] | 'elbow';
+  clearance?: number;
   root: HTMLDivElement;
   startAnchor: Anchor;
   to: string;
@@ -189,27 +220,40 @@ export function measureArrow(options: {
   const startRect = localRect(startElement, options.root);
   const endRect = localRect(endElement, options.root);
   if (!startRect || !endRect) return null;
-  const [start, end] = closestAnchors(
-    startRect,
-    endRect,
-    options.startAnchor,
-    options.endAnchor,
-  );
+  const starts = anchorCandidates(options.startAnchor, options.root).map(c => pointForAnchor(startRect, c));
+  const ends = anchorCandidates(options.endAnchor, options.root).map(c => pointForAnchor(endRect, c));
+  const clearance = options.clearance ?? GRID_CLEARANCE;
+  if (!Number.isFinite(clearance) || clearance <= 0) throw new Error('Arrow clearance must be positive');
+  let [start, end] = closestAnchors(starts, ends);
   if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) return null;
 
   let path: string;
   let labelPath: Point[] = [start, end];
-  if (options.path === 'grid') {
+  if (options.path === 'elbow') {
+    const boxes = [startRect, endRect];
+    for (const node of options.root.querySelectorAll('[data-box-node], [data-editable-box], [data-facet-obstacle]')) {
+      if (node.contains(startElement) || node.contains(endElement)) continue;
+      const rect = localRect(node, options.root);
+      if (rect && rect.width && rect.height) boxes.push(rect);
+    }
+    const routes = starts.flatMap(a => ends.map(b => ({ a, b, points: elbowRoute({ start: a, end: b, clearance, boxes }) })));
+    const route = routes.filter(r => r.points).sort((a, b) => a.points!.length - b.points!.length)[0];
+    if (!route) throw new Error(`No clear elbow route from #${options.from} to #${options.to}`);
+    start = route.a;
+    end = route.b;
+    labelPath = route.points!;
+    path = serializePath(labelPath);
+  } else if (options.path === 'grid') {
     const ratio = gridRatio(options.gridBreak);
     const startDirection = direction(start.position, start, end);
     const endDirection = direction(end.position, end, start);
     // Both anchors face the same way: a Z would run through the boxes, so go out past both and come back.
     if (startDirection.x === endDirection.x && startDirection.y === endDirection.y) {
       if (startDirection.x === 0) {
-        const outY = startDirection.y < 0 ? Math.min(start.y, end.y) - GRID_CLEARANCE : Math.max(start.y, end.y) + GRID_CLEARANCE;
+        const outY = startDirection.y < 0 ? Math.min(start.y, end.y) - clearance : Math.max(start.y, end.y) + clearance;
         labelPath = [start, { x: start.x, y: outY }, { x: end.x, y: outY }, end];
       } else {
-        const outX = startDirection.x < 0 ? Math.min(start.x, end.x) - GRID_CLEARANCE : Math.max(start.x, end.x) + GRID_CLEARANCE;
+        const outX = startDirection.x < 0 ? Math.min(start.x, end.x) - clearance : Math.max(start.x, end.x) + clearance;
         labelPath = [start, { x: outX, y: start.y }, { x: outX, y: end.y }, end];
       }
     } else if (startDirection.x === 0) {
@@ -219,9 +263,7 @@ export function measureArrow(options: {
       const turnX = start.x + (end.x - start.x) * ratio;
       labelPath = [start, { x: turnX, y: start.y }, { x: turnX, y: end.y }, end];
     }
-    path = labelPath
-      .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
-      .join(' ');
+    path = serializePath(labelPath);
   } else if (options.path === 'straight') {
     path = `M ${start.x} ${start.y} L ${end.x} ${end.y}`;
   } else {

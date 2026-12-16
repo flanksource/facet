@@ -69,7 +69,6 @@ async function prepareClientWorkspace(options: ViteServerOptions, mode: 'preview
     facetDir.create();
     if (!runtime) await facetDir.generatePackageJson();
     facetDir.symlinkConsumerFiles();
-    if (!runtime) facetDir.copyStylesCss();
 
     facetDir.generateTsConfig();
     facetDir.generateClientScaffold(data, mode);

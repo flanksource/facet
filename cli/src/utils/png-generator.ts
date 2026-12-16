@@ -152,7 +152,7 @@ async function autocropClip(
 export async function generatePNGBuffer(
   browser: RenderBrowser,
   html: string,
-  rawOptions: PNGOptions = {},
+  rawOptions: PNGOptions & { inspect?: (page: Page) => Promise<void> } = {},
 ): Promise<Buffer> {
   const options = normalizePNGOptions(rawOptions);
   const page = await browser.newPage();
@@ -163,6 +163,7 @@ export async function generatePNGBuffer(
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
     }));
 
+    await rawOptions.inspect?.(page);
     const target = await resolvePNGTarget(page, options);
     const box = await target.boundingBox();
     if (!box) {

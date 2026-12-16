@@ -14,7 +14,11 @@ afterEach(() => { for (const path of roots.splice(0)) rmSync(path, { recursive: 
 const withOxlint = (runner: ExternalToolRunner): ExternalToolRunner => async (command, args, options) => command === process.execPath ? { stdout: JSON.stringify({ diagnostics: [] }), stderr: '' } : runner(command, args, options);
 
 function renderer() {
-  return { render: async (_file: string, _cwd: string, outputDir: string) => { const png = join(outputDir, 'body.png'); writeFileSync(png, 'png'); return png; } };
+  return { render: async (_file: string, _cwd: string, outputDir: string) => {
+    const pngPath = join(outputDir, 'body.png');
+    writeFileSync(pngPath, 'png');
+    return { pngPath, arrows: ['A → B straight bottom → top', 'B → C elbow right → left'] };
+  } };
 }
 
 function captainResult(pass = true): string {
@@ -28,6 +32,15 @@ function captainResult(pass = true): string {
 }
 
 describe('lint orchestration', () => {
+  it('reports an explicit diagram review with no candidate instead of claiming success', async () => {
+    const cwd = root();
+    writeFileSync(join(cwd, 'wrapper.tsx'), 'export default () => <CountryFlow />');
+    const errors: string[] = [];
+    expect(await runLint({ paths: ['wrapper.tsx'], cwd, severity: 'warning', verbose: false, diagrams: true,
+      diagramsAi: true, runner: withOxlint(async () => { throw new Error('unexpected review'); }),
+      logger: { ...logger, error: message => errors.push(message) } })).toBe(1);
+    expect(errors.join(' ')).toContain('No diagram candidates');
+  });
   it('discovers sorted unique supported files and only skips recursive TSX stories', () => {
     const cwd = root(); mkdirSync(join(cwd, 'nested'), { recursive: true }); mkdirSync(join(cwd, 'node_modules'));
     writeFileSync(join(cwd, 'nested', 'b.md'), 'text'); writeFileSync(join(cwd, 'a.tsx'), ''); writeFileSync(join(cwd, 'nested', 'x.stories.tsx'), ''); writeFileSync(join(cwd, 'node_modules', 'bad.tsx'), '');
@@ -46,7 +59,10 @@ describe('lint orchestration', () => {
     const cwd = root(); writeFileSync(join(cwd, 'diagram.tsx'), '<Diagram />');
     let renderedPath = '';
     const runner: ExternalToolRunner = async () => { throw new Error('unexpected external request'); };
-    const diagramRenderer = { render: async (_file: string, _cwd: string, outputDir: string) => { renderedPath = outputDir; const png = join(outputDir, 'body.png'); writeFileSync(png, 'png'); return png; } };
+    const diagramRenderer = { render: async (_file: string, _cwd: string, outputDir: string) => {
+      renderedPath = outputDir;
+      return renderer().render(_file, _cwd, outputDir);
+    } };
     expect(await runLint({ paths: ['.'], cwd, severity: 'warning', verbose: false, diagrams: true, runner: withOxlint(runner), diagramRenderer, logger })).toBe(0);
     expect(renderedPath).not.toBe(''); expect(existsSync(renderedPath)).toBe(false);
   });
@@ -60,6 +76,7 @@ describe('lint orchestration', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('captain');
     expect(calls[0]).toContain('prompt');
+    expect(calls[0]).toContain('arrows=A → B straight bottom → top\nB → C elbow right → left');
     expect(calls[0]).not.toContain('diagrams');
     expect(calls[0].slice(-2)).toEqual(['--model', 'api:claude-sonnet-4-6']);
     expect(logs.some((line) => line.includes('provider=anthropic') && line.includes('costUSD=0.04'))).toBe(true);

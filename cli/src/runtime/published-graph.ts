@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { applyRuntimeExports, composeFragments, guardedBarrels, mergeBarrels } from '@flanksource/page-runtime/composition';
 import { clicky, facet, readRuntimeLayers, type RuntimeLayers } from './layers.js';
 import { readBrowserFragment } from './named-browser.js';
+import { Logger } from '../utils/logger.js';
 
 /** Base library first: composition requires clicky-ui to define the shared base set before facet inherits it. */
 const runtimeLibraries = [clicky, facet] as const;
@@ -75,35 +76,53 @@ function publishedBarrels(roots: OpenRoot[]) {
 /**
  * Compose the map the browser uses from an ordered chain of runtime directories (base first)
  * and locate each verified file on disk. Each library comes from the one runtime that provides
- * it; for any other package the lowest runtime wins.
+ * it; for any other package the highest runtime wins.
  */
 export function readPublishedGraph(roots: RuntimeRoot[]) {
   const opened = openRoots(roots);
-  const composed = composeFragments({ fragments: runtimeLibraries.map(name => readBrowserFragment(libraryOwner(opened, name).root, name)) });
+  const priority = [...opened].reverse();
+  const sources = new Map<string, OpenRoot>();
+  const fragments = runtimeLibraries.map(name => {
+    const owner = libraryOwner(opened, name);
+    const fragment = readBrowserFragment(owner.root, name);
+    for (const path of Object.keys(fragment.integrity)) sources.set(path, owner);
+    return fragment;
+  });
+  const composed = composeFragments({ fragments });
   const versions: Record<string, string> = Object.create(null);
   for (const name of runtimeLibraries) versions[name] = libraryOwner(opened, name).layers.versions[name]!;
-  for (const { layers } of opened) {
+  for (const { layers } of priority) {
     for (const [name, version] of Object.entries(layers.versions)) versions[name] ??= version;
   }
   const catalog: RuntimeLayers['browserCatalog'] = { versions: {}, imports: {}, scopes: {}, remaps: {}, integrity: {} };
-  const libraryFiles = new Set(Object.keys(composed.integrity));
-  for (const { layers } of opened) {
-    // A catalog file two runtimes both built is served from the lowest one (see publishedFile), so its digest stands;
-    // only the digests of library files, which come from one owning runtime, must agree.
-    const supersededBelow = (path: string) => !libraryFiles.has(path) && Object.hasOwn(composed.integrity, path);
-    const own = Object.fromEntries(Object.entries(layers.browserCatalog.integrity).filter(([path]) => !supersededBelow(path)));
-    applyRuntimeExports({ ...layers.browserCatalog, integrity: own }, composed, { ...versions });
+  const conflicts = new Set<string>();
+  for (const runtime of priority) {
+    const { layers } = runtime;
     const { imports, scopes, remaps, integrity, versions: exported } = layers.browserCatalog;
+    const own: Record<string, string> = Object.create(null);
+    for (const [path, digest] of Object.entries(integrity)) {
+      const selected = composed.integrity[path];
+      if (selected === undefined) sources.set(path, runtime);
+      // Only competing builds can disagree. Each build must be internally consistent.
+      if (selected !== undefined && selected !== digest && sources.get(path) !== runtime) {
+        conflicts.add(path);
+        own[path] = selected;
+      } else own[path] = digest;
+    }
+    applyRuntimeExports({ ...layers.browserCatalog, integrity: own }, composed, { ...versions });
     for (const [name, target] of Object.entries(imports)) catalog.imports[name] ??= target;
     for (const [scope, table] of Object.entries(scopes)) for (const [name, target] of Object.entries(table)) (catalog.scopes[scope] ??= {})[name] ??= target;
     for (const [path, target] of Object.entries(remaps)) catalog.remaps[path] ??= target;
-    for (const [path, digest] of Object.entries(integrity)) catalog.integrity[path] ??= digest;
+    Object.assign(catalog.integrity, own);
     for (const [name, version] of Object.entries(exported)) catalog.versions[name] ??= version;
   }
   const barrels = publishedBarrels(opened);
   const files: Record<string, string> = Object.create(null);
-  for (const url of Object.keys(composed.integrity)) {
-    files[`/npm/${url}`] = publishedFile(opened, url);
+  for (const [url, source] of sources) files[`/npm/${url}`] = publishedFile(source, url);
+  if (conflicts.size) {
+    const [first] = conflicts;
+    const more = conflicts.size > 1 ? ` and ${conflicts.size - 1} other files` : '';
+    new Logger().warn(`Conflicting runtime export integrity for ${first}${more}. Using ${files[`/npm/${first}`]}.`);
   }
   const targets = [...Object.values(composed.map.imports), ...Object.values(composed.map.scopes).flatMap(Object.values)];
   for (const target of targets) {
@@ -122,25 +141,18 @@ export function readPublishedGraph(roots: RuntimeRoot[]) {
   };
 }
 
-/** A library's files come from the runtime that provides it; any other package from the lowest runtime that has the file. */
-function publishedFile(roots: OpenRoot[], url: string): string {
+function publishedFile({ root, layers, libraries }: OpenRoot, url: string): string {
   const packageId = /^(?:@[^/@]+\/)?[^/@]+@[^/]+/.exec(url)?.[0];
   if (!packageId) throw new Error(`Runtime asset ${url} has no package`);
   const name = packageId.slice(0, packageId.lastIndexOf('@'));
-  const library = (runtimeLibraries as readonly string[]).includes(name);
-  const owner = library && libraryOwner(roots, name);
-  if (library && !owner) throw new Error(`Runtime asset ${url} belongs to ${name}, which no runtime in ${roots.map(({ root }) => root).join(', ')} provides`);
-  const candidates = owner ? [owner] : roots;
-  for (const { root, layers } of candidates) {
-    const entry = Object.hasOwn(layers.browserPackages, packageId) && layers.browserPackages[packageId];
-    if (!entry) continue;
-    const local = resolve(root, entry.path, url.slice(packageId.length + 1));
-    if (candidates.length > 1 && !existsSync(local)) continue;
-    const file = containedPath(containedPath(root, entry.path), url.slice(packageId.length + 1));
-    if (!statSync(file).isFile()) throw new Error(`Runtime asset ${url} at ${file} is not a file`);
-    return file;
+  if ((runtimeLibraries as readonly string[]).includes(name) && !libraries.includes(name)) {
+    throw new Error(`Runtime asset ${url} belongs to ${name}, which ${root} does not provide`);
   }
-  throw new Error(`Runtime asset ${url} has no package in ${candidates.map(({ root }) => root).join(', ')}`);
+  const entry = Object.hasOwn(layers.browserPackages, packageId) && layers.browserPackages[packageId];
+  if (!entry) throw new Error(`Runtime asset ${url} has no package in ${root}`);
+  const file = containedPath(containedPath(root, entry.path), url.slice(packageId.length + 1));
+  if (!statSync(file).isFile()) throw new Error(`Runtime asset ${url} at ${file} is not a file`);
+  return file;
 }
 
 function verifyIntegrity(integrity: Record<string, string>, locate: (url: string) => string): void {
@@ -168,7 +180,7 @@ export function validateRuntimeFiles(directory: string): void {
   const root: OpenRoot = { root: realpathSync(directory), layers, libraries };
   const integrity = { ...layers.browserCatalog.integrity };
   for (const name of libraries) Object.assign(integrity, readBrowserFragment(root.root, name).integrity);
-  verifyIntegrity(integrity, url => publishedFile([root], url));
+  verifyIntegrity(integrity, url => publishedFile(root, url));
 }
 
 function packageNames(modules: string): string[] {
@@ -180,7 +192,7 @@ function packageNames(modules: string): string[] {
 
 /**
  * Build one node_modules directory for a chain: each library links to the runtime that provides it,
- * and every other package to the `tools` runtime when it has it, else to the lowest runtime that has it.
+ * and every other package to the `tools` runtime when it has it, else to the highest runtime that has it.
  */
 export function linkRuntimeModules(options: { roots: GraphRoot[]; out: string; tools?: string }): void {
   const { roots, out, tools } = options;
@@ -190,7 +202,7 @@ export function linkRuntimeModules(options: { roots: GraphRoot[]; out: string; t
     for (const name of libraries) linked.set(name, join(root, 'node_modules', name));
   }
   const toolRoot = tools && realpathSync(tools);
-  for (const root of [...(toolRoot ? [toolRoot] : []), ...roots.map(({ root }) => root)]) {
+  for (const root of [...(toolRoot ? [toolRoot] : []), ...roots.map(({ root }) => root).reverse()]) {
     for (const name of packageNames(join(root, 'node_modules'))) {
       if (!linked.has(name) && !(runtimeLibraries as readonly string[]).includes(name)) linked.set(name, join(root, 'node_modules', name));
     }

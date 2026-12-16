@@ -106,6 +106,11 @@ export async function runLint(options: LintOptions): Promise<number> {
     return 2;
   }
   const files = discoverFiles(options.paths, cwd);
+  const candidates = options.diagrams ? await findDiagramCandidates(files, cwd) : [];
+  if (options.diagrams && !candidates.length) {
+    logger.error('No diagram candidates. Specify a standalone TSX or MDX template containing Diagram, FlowDiagram or DiagreDiagram.');
+    return 1;
+  }
   if (!files.length) { if (options.json) logger.log('[]'); else logger.warn('No supported files found (.tsx, .mdx, .md, .png, .pdf, .docx)'); return 0; }
   if (options.verbose && !options.json) logger.info(`Scanning ${files.length} file${files.length === 1 ? '' : 's'}...`);
   const issues: LintIssue[] = [];
@@ -134,16 +139,15 @@ export async function runLint(options: LintOptions): Promise<number> {
   let completed = false;
   try {
     if (options.diagrams) {
-      const candidates = await findDiagramCandidates(files, cwd);
       const renderer = options.diagramRenderer ?? defaultDiagramRenderer;
       const llmModel = options.llmModel ?? process.env.FACET_LLM_MODEL;
       if (candidates.length > 0) {
         const temp = await createDiagramTempDir();
         try {
           for (const candidate of candidates) {
-            const pngPath = await renderer.render(candidate, cwd, temp);
+            const { pngPath, arrows } = await renderer.render(candidate, cwd, temp, issue => issues.push(issue));
             if (options.diagramsAi) {
-              const review = await runVisualReview(candidate, pngPath, cwd, runner, llmModel);
+              const review = await runVisualReview(candidate, pngPath, cwd, runner, { model: llmModel, arrows });
               issues.push(...review.issues);
               logMetadata(logger, cwdRelativePath(cwd, candidate), review.metadata);
             }

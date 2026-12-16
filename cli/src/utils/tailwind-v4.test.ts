@@ -83,6 +83,8 @@ describe('Tailwind v4 CSS post-processing', () => {
       linkDependency(facetRoot, '@flanksource/facet', facetPackageRoot);
       linkDependency(facetRoot, '@flanksource/clicky-ui', resolve(dirname(clickyPresetEntry), '..'));
       writeFileSync(join(facetRoot, 'package.json'), JSON.stringify({ type: 'module' }));
+      writeFileSync(join(consumerRoot, 'Flow.tsx'), '<div className="col-start-7" />');
+      facetDir.symlinkConsumerFiles();
       facetDir.copyStylesCss();
 
       const css = await runTailwindCached({
@@ -91,6 +93,7 @@ describe('Tailwind v4 CSS post-processing', () => {
         buildCacheKey: 'tailwind-v4-generated-entry',
       });
 
+      expect(css.includes('.col-start-7')).toBe(true);
       expect(css).toMatch(/\.font-sans\s*\{\s*font-family:\s*var\(--facet-font-sans\)/);
       expect(css).toMatch(/\.bg-primary\s*\{\s*background-color:\s*var\(--primary\)/);
       expect(css).toMatch(/\.text-flanksource-blue\s*\{\s*color:\s*var\(--facet-brand-blue\)/);

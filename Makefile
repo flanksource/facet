@@ -4,7 +4,7 @@ build:
 	task build
 
 install:
-	task install
+	task --force install
 
 lint:
 	task lint
