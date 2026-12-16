@@ -32,7 +32,7 @@ import { VERSION } from '../version-generated.js';
 
 export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiveSnapshot }: {
   options: GenerateOptions; layout?: BrowserLayout; liveLayout?: BrowserLayout; cacheLiveSnapshot?: boolean;
-}): Promise<{ html: string; outputName: string; consumerRoot?: string }> {
+}): Promise<{ html: string; outputName: string; consumerRoot?: string; templatePath: string }> {
   layout ??= pageSizeLayout(options.pageSizeOverride, options.landscape);
   const logger = new Logger(options.verbose);
   const timings = options.timings ?? new RenderTimings();
@@ -104,7 +104,7 @@ export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiv
     const html = injectFontScale(scoped, options.fontSize);
     if (options.cssScope) logger.info(`CSS scoped with class: ${options.cssScope}`);
     if (ownsTimings) timings.log(logger);
-    return { html, outputName, consumerRoot };
+    return { html, outputName, consumerRoot, templatePath };
   }
 
   // Build template with Vite (includes rendering)
@@ -156,7 +156,7 @@ export async function renderTemplateHTML({ options, layout, liveLayout, cacheLiv
     if (options.cssScope) logger.info(`CSS scoped with class: ${options.cssScope}`);
 
     if (ownsTimings) timings.log(logger);
-    return { html: finalHTML, outputName, consumerRoot };
+    return { html: finalHTML, outputName, consumerRoot, templatePath };
   } finally {
     // Cleanup Vite server
     await buildResult.cleanup();

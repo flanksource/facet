@@ -1,4 +1,5 @@
 import type { Browser } from 'puppeteer-core';
+import { generateMarkdownBuffer } from '../markdown/index.js';
 import { generateOfficeBuffer } from '../office/index.js';
 import { generatePDFBuffer } from '../utils/pdf-generator.js';
 import { generatePNGBuffer } from '../utils/png-generator.js';
@@ -16,6 +17,7 @@ export async function renderBinary(options: {
   browser: Browser;
   html: string;
   consumerRoot: string;
+  entryFile: string;
   parsed: ParsedRenderRequest;
   timings: RenderTimings;
   logger: Logger;
@@ -27,10 +29,14 @@ export async function renderBinary(options: {
   const { format } = parsed;
   if (format === 'html') throw new Error('HTML must use the HTML render pipeline');
   progress?.emit(`rendering-${format}`, `Generating ${format.toUpperCase()}...`);
+  if (format === 'gfm' || format === 'gfm-azure-devops') {
+    return timings.measure('markdown-generation', () => generateMarkdownBuffer({ markdownStyle: parsed.markdownStyle, browser, html, format, source: { root: options.consumerRoot, entryFile: options.entryFile }, fontSize: parsed.fontSize, embedSize: parsed.embedSize }));
+  }
   if (format === 'docx' || format === 'pptx') return timings.measure(`${format}-generation`, () => generateOfficeBuffer({ browser, html, format, fontSize: parsed.fontSize, embedFormat: parsed.embedFormat, embedSize: parsed.embedSize, consumerRoot: options.consumerRoot }));
   if (format === 'png') return timings.measure('png-generation', () => generatePNGBuffer(browser, html, { ...parsed.pngOptions, ...(layout ? { viewport: layout.viewport } : {}) }));
   let output = await timings.measure('pdf-generation', () => generatePDFBuffer(browser, html, {
     ...parsed.pdfOptions,
+    source: { root: options.consumerRoot, entryFile: options.entryFile },
     embedFormat: parsed.embedFormat,
     embedSize: parsed.embedSize,
     ...(layout ? { defaultPageSize: layout.pageSizeOverride } : {}),

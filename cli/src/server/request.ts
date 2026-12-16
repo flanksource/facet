@@ -52,12 +52,19 @@ export interface ParsedRenderRequest {
   /** How pdf, docx and pptx insert figures and diagrams. */
   embedFormat?: EmbedFormat;
   embedSize?: EmbedSize;
+  markdownStyle?: import('../markdown/policy.js').MarkdownStyle;
   pageSizeOverride?: string;
   /** Which classified regions this render may carry. */
   redact?: RedactPolicy;
   htmlMode?: HTMLExportMode;
   htmlRuntimeOrigin?: string;
   htmlCssScope?: string;
+}
+
+function markdownStyle(value: unknown, format: RenderFormat) {
+  if (value === undefined) return undefined;
+  if ((format === 'gfm' || format === 'gfm-azure-devops') && (value === 'auto' || value === 'portable')) return value;
+  throw new RenderError('INVALID_REQUEST', 'markdownStyle requires a Markdown format and must be auto or portable', 400);
 }
 
 function htmlExportOptions(source: Record<string, unknown>, format: RenderFormat, output: 'direct' | 's3'): Pick<ParsedRenderRequest, 'htmlMode' | 'htmlRuntimeOrigin' | 'htmlCssScope'> {
@@ -188,7 +195,8 @@ async function parseJsonRequest(request: Request, projectPaths: boolean): Promis
     postProcessCss: parseBoolean(body.postProcessCss, 'postProcessCss'),
     redact: parseRedactPolicy(body.redact, 'redact'),
     fontSize: parseFontSize(body.fontSize ?? (body.pdfOptions as Record<string, unknown> | undefined)?.fontSize),
-    embedFormat: parseEmbedFormat(body.embedFormat),
+    embedFormat: parseDocumentEmbedFormat(format, body.embedFormat),
+    markdownStyle: markdownStyle(body.markdownStyle, format),
     embedSize: parseEmbedSize(body.embedSize),
     pageSizeOverride: parsePageSizeOverride(body.pageSizeOverride, format, (body.pngOptions as PNGOptions | undefined)?.viewport),
     ...htmlExportOptions(body, format, output),
@@ -307,7 +315,8 @@ async function parseMultipartRequest(
     postProcessCss: parseBoolean(options.postProcessCss, 'postProcessCss'),
     redact: parseRedactPolicy(options.redact, 'redact'),
     fontSize: parseFontSize(options.fontSize ?? (options.pdfOptions as Record<string, unknown> | undefined)?.fontSize),
-    embedFormat: parseEmbedFormat(options.embedFormat),
+    embedFormat: parseDocumentEmbedFormat(format, options.embedFormat),
+    markdownStyle: markdownStyle(options.markdownStyle, format),
     embedSize: parseEmbedSize(options.embedSize),
     pageSizeOverride: parsePageSizeOverride(options.pageSizeOverride, format, (options.pngOptions as PNGOptions | undefined)?.viewport),
     ...htmlExportOptions(options, format, output),
@@ -354,7 +363,8 @@ async function parseGzipRequest(
     postProcessCss: parseBooleanQuery(url.searchParams.get('postProcessCss'), 'postProcessCss'),
     theme: parseTheme(url.searchParams.get('theme') ?? undefined),
     fontSize: parseFontSize(url.searchParams.get('fontSize') ?? undefined),
-    embedFormat: parseEmbedFormat(url.searchParams.get('embedFormat') ?? undefined),
+    embedFormat: parseDocumentEmbedFormat(format, url.searchParams.get('embedFormat') ?? undefined),
+    markdownStyle: markdownStyle(url.searchParams.get('markdownStyle') ?? undefined, format),
     embedSize: parseEmbedSize(url.searchParams.get('embedSize') ?? undefined),
     pageSizeOverride: parsePageSizeOverride(url.searchParams.get('pageSizeOverride') ?? undefined, format, url.searchParams.get('pngViewport') ?? undefined),
     ...htmlExportOptions(Object.fromEntries(url.searchParams), format, output),
@@ -364,7 +374,14 @@ async function parseGzipRequest(
 function parseRenderFormat(raw: unknown): RenderFormat {
   if (raw === undefined) return 'pdf';
   if (isRenderFormat(raw)) return raw;
-  throw new RenderError('INVALID_REQUEST', 'format must be one of: html, pdf, png, docx, pptx', 400);
+  throw new RenderError('INVALID_REQUEST', 'format must be one of: html, pdf, png, docx, pptx, gfm, gfm-azure-devops', 400);
+}
+
+function parseDocumentEmbedFormat(format: RenderFormat, raw: unknown): EmbedFormat | undefined {
+  if ((format === 'gfm' || format === 'gfm-azure-devops') && raw != null) {
+    throw new RenderError('INVALID_REQUEST', 'Markdown does not support embedFormat', 400);
+  }
+  return parseEmbedFormat(raw);
 }
 
 function parsePNGOptions(raw: unknown, format: RenderFormat): NormalizedPNGOptions | undefined {
@@ -494,7 +511,7 @@ function validateFormatOptions(
     signature?: PDFSignatureOptions;
   },
 ): void {
-  if (format !== 'png' && format !== 'docx' && format !== 'pptx') return;
+  if (format === 'html' || format === 'pdf') return;
   if (options.hasPDFOptions) {
     throw new RenderError('INVALID_REQUEST', `pdfOptions cannot be used with ${format.toUpperCase()} renders`, 400);
   }

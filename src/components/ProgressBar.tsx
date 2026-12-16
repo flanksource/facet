@@ -62,6 +62,7 @@ export interface ProgressBarProps {
  */
 export default function ProgressBar({
   title,
+  subtitle,
   percentage,
   displayValue,
   variant = 'primary',
@@ -104,14 +105,23 @@ export default function ProgressBar({
   return (
     <div className={`flex flex-col ${className}`}>
       {/* Title */}
-      <div className="mb-1">
+      <div className="mb-1" data-markdown-text="">
         <span className="font-semibold text-blue-900">{title}</span>
       </div>
 
       {/* Progress Bar and Children Container */}
       <div className="flex flex-row items-center gap-1">
         {/* Progress Bar */}
-        <div className="relative flex-1">
+        <div
+          className="relative flex-1"
+          data-markdown-kind="progress"
+          data-markdown-tone={variant}
+          role="progressbar"
+          aria-label={title}
+          aria-valuetext={[subtitle, displayValue].filter(Boolean).join(' ')}
+          aria-valuenow={clampedPercentage}
+          aria-valuemax={100}
+        >
           <div className={`bg-gray-200 rounded-full ${barHeightClass} overflow-hidden`}>
             <div
               className={`${barColorClass} ${barHeightClass} rounded-full justify-center px-2 transition-all duration-300`}

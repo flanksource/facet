@@ -166,7 +166,7 @@ export default function CalloutBox({
   const showHeader = Boolean(badge || labelText || source || glyph);
 
   return (
-    <div className={`${emphasis ? styles.emphasis : styles.accent} p-3 my-4 ${className}`}>
+    <div data-facet-callout={tone} className={`${emphasis ? styles.emphasis : styles.accent} p-3 my-4 ${className}`}>
       {showHeader && (
         <div className="mb-1 flex items-baseline gap-2">
           {badge && (
@@ -175,12 +175,12 @@ export default function CalloutBox({
             </span>
           )}
           {glyph && (
-            <span className={styles.icon}>
+            <span data-callout-icon="" className={styles.icon}>
               {typeof glyph === 'string' ? <AlertIcon tone={glyph} /> : glyph}
             </span>
           )}
           {labelText && (
-            <span className={`${styles.label} text-xs font-semibold uppercase tracking-wide`}>
+            <span data-callout-default-label={label == null ? '' : undefined} className={`${styles.label} text-xs font-semibold uppercase tracking-wide`}>
               {labelText}
             </span>
           )}

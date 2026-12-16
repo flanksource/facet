@@ -92,6 +92,7 @@ export default function SyntaxHighlighter({
         </div>
       )}
       <div
+        data-code-language={language}
         dangerouslySetInnerHTML={{ __html: highlightedHtml }}
         style={{ fontSize: MONO_SIZE }}
       />

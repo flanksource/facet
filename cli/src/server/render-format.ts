@@ -2,10 +2,10 @@ import type { RenderFormat } from '../types.js';
 
 export interface RenderFormatMetadata {
   format: RenderFormat;
-  contentType: 'text/html' | 'application/pdf' | 'image/png'
+  contentType: 'text/html' | 'text/markdown' | 'application/pdf' | 'image/png'
     | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     | 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-  extension: RenderFormat;
+  extension: RenderFormat | 'md';
   binary: boolean;
 }
 
@@ -28,6 +28,8 @@ const formats: Record<RenderFormat, RenderFormatMetadata> = {
     extension: 'png',
     binary: true,
   },
+  gfm: { format: 'gfm', contentType: 'text/markdown', extension: 'md', binary: true },
+  'gfm-azure-devops': { format: 'gfm-azure-devops', contentType: 'text/markdown', extension: 'md', binary: true },
   docx: {
     format: 'docx',
     contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

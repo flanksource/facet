@@ -14,7 +14,7 @@ import { parseRedactAllow } from './builders/remark-config.js';
 import type { GenerateOptions, PNGViewport, RenderFormat } from './types.js';
 import { parsePNGViewport } from './utils/png-generator.js';
 import { renderWithServer, resolveFacetURL } from './utils/server-render.js';
-import { registerOfficeCommands } from './commands/office.js';
+import { registerDocumentCommands } from './commands/office.js';
 import { addEmbedOptions } from './commands/embed-options.js';
 import { resolveEmbed } from './utils/embed.js';
 import { registerInspectCommand } from './commands/inspect.js';
@@ -89,7 +89,7 @@ function renderRequirements(command: RenderFormat, options: any): string[] {
     return ids;
   }
   const ids = ['tar'];
-  if (command === 'pdf' || command === 'png' || command === 'docx' || command === 'pptx' || options.live) ids.push('chromium');
+  if (command === 'pdf' || command === 'png' || command === 'docx' || command === 'pptx' || command === 'gfm' || command === 'gfm-azure-devops' || options.live) ids.push('chromium');
   if (options.autocrop) ids.push('sharp');
   if (typeof options.dataLoader === 'string' && options.dataLoader.endsWith('.ts')) ids.push('oxc-node');
   return ids;
@@ -177,7 +177,7 @@ const versionStr = formatVersion({
 
 program
   .name('facet')
-  .description('Build HTML, PDF, PNG, editable DOCX and widescreen PPTX output from React templates')
+  .description('Build HTML, Markdown, PDF, PNG, editable DOCX and widescreen PPTX output from React templates')
   .version(versionStr)
   .option('--skip-modules', 'Ignore package.json dependencies; use the runtime\'s packages only')
   .option('--facet-url <url>', 'Submit template renders to a Facet server (or FACET_URL)')
@@ -195,7 +195,7 @@ program
     console.log(chalk.gray(`facet ${versionStr}`));
   });
 
-registerOfficeCommands({ program, addSharedOptions, ensureRenderReady, parseDataLoaderArgs });
+registerDocumentCommands({ program, addSharedOptions, ensureRenderReady, parseDataLoaderArgs });
 registerInspectCommand(program);
 registerRuntimeCommands(program);
 registerBrowserCommands(program);

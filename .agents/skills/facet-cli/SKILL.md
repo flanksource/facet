@@ -33,12 +33,14 @@ Also available as standalone binaries (GitHub Releases), a container (`ghcr.io/f
 | `facet png <templates...>` | Raster capture — diagrams, previews, social images |
 | `facet docx <templates...>` | Editable Word content with template page settings and native chrome |
 | `facet pptx <templates...>` | Editable 16:9 or 4:3 slides with automatic continuation and repeated table headers |
+| `facet gfm <templates...>` | GitHub Flavored Markdown with linked images (`--inline` for Base64) |
+| `facet gfm-azure-devops <templates...>` | Azure DevOps PR comment Markdown with bold callout labels and linked images (`--inline` for Base64) |
 | `facet fill-pdf <template>` | Fill an existing PDF's form fields from data |
 | `facet serve` | Render API + playground on `:3010` |
 | `facet lint [paths...]` | Static checks on templates (defaults to `.`) |
 | `facet doctor` | Environment diagnosis |
 
-`html`, `pdf`, `png`, `docx` and `pptx` all accept **multiple templates** in one invocation.
+`html`, `pdf`, `png`, `docx`, `pptx`, `gfm` and `gfm-azure-devops` all accept **multiple templates** in one invocation.
 
 Office commands accept shared render/data/schema flags and remote rendering. Configure Word page sizes, margins and chrome using template props. PPTX uses `powerpoint-wide` (16:9) or `powerpoint-standard` (4:3) from template pageSize props, defaults to widescreen for other templates, and has an 18pt default body size (`--font-size` overrides it). Text and tables stay native; complex visuals are images. Column groups must fit one slide. PDF security and PNG capture options are rejected for Office exports. The library exports `generateDOCX` and `generatePPTX` from `@flanksource/facet/cli`. See `examples/office/`.
 

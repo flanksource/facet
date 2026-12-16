@@ -1,0 +1,9 @@
+{
+  "name": "facet-markdown-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gfm": "facet gfm Review.tsx -o dist/review.md",
+    "comment": "facet gfm-azure-devops Review.tsx -o dist/comment.md"
+  }
+}

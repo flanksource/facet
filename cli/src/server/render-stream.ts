@@ -17,6 +17,8 @@ export type RenderStage =
   | 'rendering-png'
   | 'rendering-docx'
   | 'rendering-pptx'
+  | 'rendering-gfm'
+  | 'rendering-gfm-azure-devops'
   | 'uploading'
   | 'securing'
   | 'done'

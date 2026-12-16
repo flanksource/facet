@@ -67,7 +67,7 @@ export function Status({
   const accessibleLabel = statusText ?? status ?? variant;
 
   return (
-    <div className={`inline-flex flex-row items-center ${className}`.trim()}>
+    <div data-markdown-kind="status" data-markdown-tone={variant === "healthy" ? "success" : variant} data-markdown-symbol={{ healthy: "✓", warning: "⚠", danger: "✗", unknown: "?" }[variant]} data-markdown-text={accessibleLabel} className={`inline-flex flex-row items-center ${className}`.trim()}>
       <span
         className={indicatorClassName}
         aria-hidden={hideText ? undefined : true}
