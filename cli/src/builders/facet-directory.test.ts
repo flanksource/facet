@@ -20,6 +20,10 @@ beforeEach(async () => {
   vi.stubEnv('FACET_CACHE_DIR', join(consumerRoot, '.cache'));
   facetRoot = join(consumerRoot, '.facet');
   await mkdir(facetRoot, { recursive: true });
+  const library = join(facetRoot, 'node_modules/@flanksource/clicky-ui');
+  await mkdir(library, { recursive: true });
+  await writeFile(join(library, 'styles.css'), ':root{--border:var(--clicky-border-subtle)}');
+  await writeFile(join(library, 'page-styles.js'), "exports.pageStyles = {name:'@flanksource/clicky-ui', layer:'components', base:['@flanksource/clicky-ui/styles.css']};");
   // Quiet logger — verbose=false suppresses debug, but warn/info still
   // print. Tests assert on return values, not on logger output.
   logger = new Logger(false);
@@ -201,6 +205,19 @@ describe('FacetDirectory.generateViteConfig remark plugins', () => {
 });
 
 describe('FacetDirectory Tailwind integration', () => {
+  it('inherits the active Clicky stylesheet and invalidates cached renders when its tokens change', async () => {
+    await writeFile(join(consumerRoot, 'template.tsx'), 'export default () => null;');
+    const dir = newFacetDir();
+    dir.create();
+    dir.copyStylesCss();
+    const digest = dir.generatedConfigDigest({ pinned: true });
+    const css = await readFile(join(facetRoot, 'facet.css'), 'utf8');
+    expect(css).toContain('--border:var(--clicky-border-subtle)');
+    expect(css.indexOf('--border:')).toBeLessThan(css.indexOf('@layer facet {'));
+    await writeFile(join(facetRoot, 'node_modules/@flanksource/clicky-ui/styles.css'), ':root{--border:red}');
+    dir.copyStylesCss();
+    expect(dir.generatedConfigDigest({ pinned: true })).not.toBe(digest);
+  });
   it('loads Facet defaults before template-owned consumer CSS', async () => {
     await mkdir(join(consumerRoot, 'src/styles'), { recursive: true });
     await writeFile(join(consumerRoot, 'template.tsx'), "import './src/styles/report.css';\nexport default function Template() { return null; }\n");

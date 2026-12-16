@@ -296,7 +296,6 @@ async function buildTemplateUnlocked(options: BuildOptions): Promise<BuildResult
     facetDir.create();
     if (!runtime) await facetDir.generatePackageJson();
     facetDir.symlinkConsumerFiles();
-    if (!runtime) facetDir.copyStylesCss();
 
     facetDir.generateTsConfig();
     facetDir.generateViteConfig();

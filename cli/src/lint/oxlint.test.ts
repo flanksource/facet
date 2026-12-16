@@ -89,7 +89,7 @@ describe('runLint with the data-driven diagram rule', () => {
     const diagramRenderer = { render: async () => {
       expect(logs.join('\n')).toContain(MESSAGE);
       if (fails) throw failure;
-      return 'diagram.png';
+      return { pngPath: 'diagram.png', arrows: [] };
     } };
     const pending = runLint({ paths: ['diagram.tsx'], diagrams: true, cwd, severity: 'warning', verbose: false,
       runner: stub([diagnostic('diagram.tsx', { labels: [{ span: { line: 1, column: 1 } }] })]), diagramRenderer, logger });

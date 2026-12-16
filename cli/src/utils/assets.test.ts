@@ -11,6 +11,12 @@ describe('assetPath', () => {
     expect(JSON.parse(readFileSync(p, 'utf-8')).name).toBe('@flanksource/facet');
   });
 
+  it('ships the same diagram review guidance as the designer skill', () => {
+    const skill = new URL('../../../.agents/skills/diagram-designer/prompts/review-diagram.prompt', import.meta.url);
+    const packaged = new URL('../../assets/review-diagram.prompt', import.meta.url);
+    expect(readFileSync(packaged, 'utf8')).toBe(readFileSync(skill, 'utf8'));
+  });
+
   it('resolves runtime assets to existing files', () => {
     for (const name of ['styles.css', 'openapi.yaml', 'mermaid.min.js', 'facet-font-scale.mjs', 'facet-diagrams.oxlint.mjs', 'review-diagram.prompt', 'playground-assets.tgz'] as const) {
       expect(existsSync(assetPath(name))).toBe(true);

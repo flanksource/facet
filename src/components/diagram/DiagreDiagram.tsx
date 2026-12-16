@@ -5,12 +5,14 @@ import BoxNode, { type BoxNodeProps } from './BoxNode';
 import { BrandBox, type BrandBoxProps } from './BrandNodes';
 import Diagram, { type IdFn } from './Diagram';
 import type { DiagramColors } from './colors';
+import { alignedLayout, checkSeparation, type DiagramAlignmentGroups, type MeasuredNode } from './alignment';
 
 export type DiagramDirection = 'LR' | 'TB';
 export interface DiagramGap { min: number; max: number }
 
 export interface DiagreDiagramProps {
   children: (id: IdFn) => React.ReactNode;
+  alignmentGroups?: (id: IdFn) => DiagramAlignmentGroups;
   direction: DiagramDirection;
   gapX: DiagramGap;
   gapY: DiagramGap;
@@ -20,7 +22,6 @@ export interface DiagreDiagramProps {
 
 interface GraphNode { id: string; element: React.ReactElement<BoxNodeProps | BrandBoxProps> }
 interface GraphEdge { from: string; to: string }
-interface MeasuredNode { id: string; width: number; height: number }
 
 export function collectGraph(children: React.ReactNode): {
   nodes: GraphNode[];
@@ -71,6 +72,7 @@ function validateGap(name: string, gap: DiagramGap): void {
 }
 
 export function layoutGraph(options: {
+  alignmentGroups?: DiagramAlignmentGroups;
   nodes: MeasuredNode[];
   edges: GraphEdge[];
   direction: DiagramDirection;
@@ -83,7 +85,15 @@ export function layoutGraph(options: {
   validateGap('gapY', options.gapY);
   if (options.direction !== 'LR' && options.direction !== 'TB') throw new Error(`DiagreDiagram invalid direction: ${options.direction}`);
 
+  for (const node of options.nodes) {
+    if (!Number.isFinite(node.width) || !Number.isFinite(node.height) || node.width <= 0 || node.height <= 0) {
+      throw new Error(`DiagreDiagram node ${node.id} has invalid dimensions`);
+    }
+  }
   const build = (gapX: number, gapY: number) => {
+    if (options.alignmentGroups) {
+      return alignedLayout({ nodes: options.nodes, direction: options.direction, alignmentGroups: options.alignmentGroups, gapX, gapY });
+    }
     const graph = new dagre.graphlib.Graph();
     graph.setGraph({
       rankdir: options.direction,
@@ -94,14 +104,15 @@ export function layoutGraph(options: {
     });
     graph.setDefaultEdgeLabel(() => ({}));
     for (const node of options.nodes) {
-      if (!Number.isFinite(node.width) || !Number.isFinite(node.height) || node.width <= 0 || node.height <= 0) {
-        throw new Error(`DiagreDiagram node ${node.id} has invalid dimensions`);
-      }
       graph.setNode(node.id, { width: node.width, height: node.height });
     }
     for (const edge of options.edges) graph.setEdge(edge.from, edge.to);
     dagre.layout(graph);
-    return graph;
+    const positions = Object.fromEntries(options.nodes.map(node => {
+      const position = graph.node(node.id);
+      return [node.id, { x: position.x - node.width / 2, y: position.y - node.height / 2 }];
+    }));
+    return { width: graph.graph().width ?? 0, height: graph.graph().height ?? 0, positions };
   };
 
   let x = options.gapX.min;
@@ -112,13 +123,13 @@ export function layoutGraph(options: {
     for (const axis of ['x', 'y'] as const) {
       const bound = axis === 'x' ? options.gapX : options.gapY;
       const available = axis === 'x' ? options.availableWidth : options.availableHeight;
-      if (available <= 0) continue;
+      if (available <= 0 || bound.min === bound.max) continue;
       let low = bound.min;
       let high = bound.max;
       for (let index = 0; index < 16; index += 1) {
         const middle = (low + high) / 2;
         const candidate = build(axis === 'x' ? middle : x, axis === 'y' ? middle : y);
-        if ((axis === 'x' ? candidate.graph().width ?? 0 : candidate.graph().height ?? 0) <= available) low = middle;
+        if ((axis === 'x' ? candidate.width : candidate.height) <= available) low = middle;
         else high = middle;
       }
       if (axis === 'x') x = low;
@@ -126,20 +137,19 @@ export function layoutGraph(options: {
     }
     if (Math.abs(x - previousX) < 0.01 && Math.abs(y - previousY) < 0.01) break;
   }
-  const graph = build(x, y);
-  const width = graph.graph().width ?? 0;
-  const height = graph.graph().height ?? 0;
+  const { width, height, positions } = build(x, y);
+  if (options.alignmentGroups) checkSeparation(options.nodes, positions, options.gapX.min, options.gapY.min);
   const offsetX = Math.max(0, (options.availableWidth - width) / 2);
   const offsetY = Math.max(0, (options.availableHeight - height) / 2);
-  const positions: Record<string, { x: number; y: number }> = {};
-  for (const node of options.nodes) {
-    const position = graph.node(node.id);
-    positions[node.id] = { x: position.x - node.width / 2 + offsetX, y: position.y - node.height / 2 + offsetY };
+  for (const position of Object.values(positions)) {
+    position.x += offsetX;
+    position.y += offsetY;
   }
   return { positions, width, height };
 }
 
-function DiagreLayout({ graph, direction, gapX, gapY, availableWidth, availableHeight }: {
+function DiagreLayout({ graph, alignmentGroups, direction, gapX, gapY, availableWidth, availableHeight }: {
+  alignmentGroups?: DiagramAlignmentGroups;
   graph: ReturnType<typeof collectGraph>;
   direction: DiagramDirection;
   gapX: DiagramGap;
@@ -169,14 +179,14 @@ function DiagreLayout({ graph, direction, gapX, gapY, availableWidth, availableH
   }, [nodeIds]);
 
   const layoutCache = useRef<{ key: string; result: ReturnType<typeof layoutGraph> } | null>(null);
-  const layoutKey = JSON.stringify({ sizes, edges: graph.edges, direction, gapX, gapY, availableWidth, availableHeight });
+  const layoutKey = JSON.stringify({ sizes, edges: graph.edges, alignmentGroups, direction, gapX, gapY, availableWidth, availableHeight });
   if (graph.nodes.every((node) => sizes[node.id]?.width && sizes[node.id]?.height) && layoutCache.current?.key !== layoutKey) {
     layoutCache.current = {
       key: layoutKey,
       result: layoutGraph({
         nodes: graph.nodes.map((node) => ({ id: node.id, ...sizes[node.id] })),
         edges: graph.edges,
-        direction, gapX, gapY, availableWidth, availableHeight,
+        alignmentGroups, direction, gapX, gapY, availableWidth, availableHeight,
       }),
     };
   }
@@ -205,7 +215,7 @@ function DiagreLayout({ graph, direction, gapX, gapY, availableWidth, availableH
   );
 }
 
-export default function DiagreDiagram({ children, direction, gapX, gapY, colors, className }: DiagreDiagramProps) {
+export default function DiagreDiagram({ children, alignmentGroups, direction, gapX, gapY, colors, className }: DiagreDiagramProps) {
   validateGap('gapX', gapX);
   validateGap('gapY', gapY);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -224,7 +234,7 @@ export default function DiagreDiagram({ children, direction, gapX, gapY, colors,
   return (
     <div ref={rootRef} className={className} data-diagre-diagram style={{ width: '100%' }}>
       <Diagram key={`${direction}-${gapX.min}-${gapX.max}-${gapY.min}-${gapY.max}-${size.width}-${size.height}`} colors={colors}>
-        {(id) => <DiagreLayout graph={collectGraph(children(id))} direction={direction} gapX={gapX} gapY={gapY} availableWidth={size.width} availableHeight={size.height} />}
+        {(id) => <DiagreLayout graph={collectGraph(children(id))} alignmentGroups={alignmentGroups?.(id)} direction={direction} gapX={gapX} gapY={gapY} availableWidth={size.width} availableHeight={size.height} />}
       </Diagram>
     </div>
   );

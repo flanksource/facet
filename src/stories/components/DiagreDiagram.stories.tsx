@@ -43,3 +43,25 @@ export const Controlled: Story = {};
 export const TopToBottom: Story = {
   args: { direction: 'TB' },
 };
+
+export const CenteredDecisions: Story = {
+  render: args => (
+    <DiagreDiagram {...args} direction="TB" alignmentGroups={id => ({
+      center: [id('covered'), id('tolerance'), id('hold')],
+      groups: [
+        { side: 'right', relativeTo: [id('covered'), id('tolerance')], nodes: [id('settle')] },
+      ],
+    })}>
+      {id => <>
+        <BoxNode id={id('covered')} title="Invoice covered?" />
+        <BoxNode id={id('tolerance')} title="Within tolerance?" />
+        <BoxNode id={id('settle')} title="Settle invoice" />
+        <BoxNode id={id('hold')} title="Hold payment" />
+        <Arrow from={id('covered')} to={id('tolerance')} path="straight" labels="No" />
+        <Arrow from={id('tolerance')} to={id('hold')} path="straight" labels="No" />
+        <Arrow from={id('covered')} to={id('settle')} path="straight" startAnchor="right" endAnchor={{ position: 'left', offset: { y: -8 } }} labels="Yes" />
+        <Arrow from={id('tolerance')} to={id('settle')} path="straight" startAnchor="right" endAnchor={{ position: 'left', offset: { y: 8 } }} labels="Yes" />
+      </>}
+    </DiagreDiagram>
+  ),
+};

@@ -571,9 +571,11 @@ program
   .option('--json', 'Emit ESLint-compatible JSON diagnostics')
   .option('--embedded-images', 'Include embedded document image diagnostics')
   .option('--vale', 'Run Vale prose checks for Markdown and MDX files')
-  .option('--diagrams', 'Detect and live-render diagram candidates (no AI)')
+  .option('--diagrams', 'Render standalone TSX/MDX diagrams and check exported connectors and border tokens')
+  .option('--runtime <selector>', 'Select a local diagram runtime by name, version or folder (repeatable)', (value: string, previous: string[] = []) => [...previous, value])
   .option('--diagrams-ai', 'Review rendered diagram PNGs through Captain (requires --diagrams)')
-  .option('--llm-model <captain-selector>', 'Optional Captain model selector (also FACET_LLM_MODEL)')
+  .option('--llm-model <captain-selector>', 'Captain selector such as agent:opus:medium (also FACET_LLM_MODEL)')
+  .addHelpText('after', '\nUse a default-exported sample that renders without input data. Diagram discovery looks for direct Diagram, FlowDiagram or DiagreDiagram JSX.\n  facet lint --diagrams --diagrams-ai --llm-model agent:opus:medium Flow.sample.tsx\n')
   .action(async (paths: string[], options: any) => {
     const logger = new Logger(options.verbose);
     try {

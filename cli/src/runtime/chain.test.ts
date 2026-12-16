@@ -178,7 +178,7 @@ describe('project runtimes', () => {
   });
   afterEach(() => selectRuntimes([], cache));
 
-  it('composes a project runtime above the libraries and below the tools, and serves its exports from its own root', async () => {
+  it('composes a project runtime above the libraries and serves its exports from its own root', async () => {
     const project = await publishProject({ version: '1.0.0', requires: { [facet]: '^1.0.0' } });
     const plain = await resolveChain();
 
@@ -245,6 +245,17 @@ describe('project runtimes', () => {
 });
 
 describe('loadRuntimeChain', () => {
+  it('keeps a tools-only bundle below active runtime catalogs', async () => {
+    const entry = { specifier: '@vercel/oidc', package: '@vercel/oidc', version: '3.2.0', layer: 'clicky-ui' };
+    writePublishedRuntime(bundled, { catalog: { ...entry, code: 'export default "bundled";' } });
+    const active = await publish({ name: 'facet', version: '2.0.0', catalog: { ...entry, code: 'export default "active";' } });
+    await publish({ name: 'clicky-ui', version: '2.0.0' });
+
+    const { graph } = loadRuntimeChain(await resolveChain(), cache);
+
+    expect(graph.files[graph.map.imports[entry.specifier]!]).toBe(join(active.root, 'browser-packages/template-runtime/clicky-ui/@vercel/oidc.mjs'));
+  });
+
   it('composes the chain once and links each library from its runtime and tools from the bundled runtime', async () => {
     const facetBuild = await publish({ name: 'facet', version: '2.0.0', tools: { vite: '9.0.0' } });
     await setDefaultRuntime({ source: 'facet', cache });

@@ -28,12 +28,12 @@ import {
 } from './remark-config.js';
 
 import { discoverThemes, themeEntry, themeFingerprint } from './themes.js';
-import { cascadeOrder } from '@flanksource/page-runtime/styles';
+import { baseStyles } from './base-styles.js';
 import { assetPath } from '../utils/assets.js';
 import { createDefaultModulePackageJson, defaultModuleNpmrc, REQUIRED_DEPENDENCIES } from '../runtime/manifest.js';
 import { VERSION } from '../version-generated.js';
 import { dependencyManifest } from '../runtime/dependencies.js';
-import { pageStyles, wrapFacetStylesInLayer } from '../../../dist/page-styles/index.mjs';
+import { pageStyles } from '../../../dist/page-styles/index.mjs';
 export { wrapFacetStylesInLayer } from '../../../dist/page-styles/index.mjs';
 import { resolveConsumerDependencies, readWorkspaceOverrides, resolveOverrideValues } from './consumer-dependencies.js';
 import { computeTemplateBuildKey } from '../bundler/build-cache.js';
@@ -923,7 +923,7 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
     const stylesPath = runtime?.stylesPath ?? (existsSync(installedStyles) ? installedStyles : assetPath('styles.css'));
     writeFileSync(
       join(this.facetRoot, 'facet.css'),
-      cascadeOrder(['components', 'facet', ...(this.theme && this.theme !== 'facet' ? [this.theme] : [])]) + '\n' + wrapFacetStylesInLayer(readFileSync(stylesPath, 'utf-8')),
+      baseStyles({ root: this.facetRoot, graph, facet: stylesPath, theme: this.theme }),
       'utf-8',
     );
 
@@ -946,10 +946,16 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
     const staticSource = normalizedTemplateFile.includes('/')
       ? normalizedTemplateFile.slice(0, normalizedTemplateFile.indexOf('/'))
       : normalizedTemplateFile;
+    // Tailwind skips file symlinks when walking src. Name sibling modules explicitly
+    // so live measurement and export see the same utilities for root templates.
+    const siblings = normalizedTemplateFile.includes('/') ? [] : readdirSync(this.consumerRoot)
+      .filter(file => file !== staticSource && !shouldSkipConsumerItem(file) && /\.(?:[cm]?[jt]sx?|mdx?|html)$/.test(file))
+      .map(file => `@source ${JSON.stringify(`./src/${file}`)};`);
+    const sources = [`@source "./src/${staticSource}";`, ...siblings];
     const postProcessV4 = [
       ...postProcessLines,
       stylesheet,
-      `@source "./src/${staticSource}";`,
+      ...sources,
       '@source "./rendered-content.html";',
       '',
     ].join('\n');
@@ -965,9 +971,10 @@ export default { plugins: [autoprefixer(), facetFontScale()] };
       stylesheet
         .replace('@import "tailwindcss/theme.css" layer(theme);', '@import "tailwindcss/theme.css" theme(reference);')
         .replace('@theme {', '@theme reference {'),
+      ...sources,
       // The live build has no rendered DOM to scan, so source the template's directory: classes used only in
       // modules it imports (a vendored kit beside it) need CSS too. A nested template's first segment already is one.
-      `@source "./src${normalizedTemplateFile.includes('/') ? `/${staticSource}` : ''}";`,
+      ...(!normalizedTemplateFile.includes('/') ? ['@source "./src";'] : []),
       '',
     ].join('\n');
     if (!liveTailwind.includes('theme(reference)') || !liveTailwind.includes('@theme reference')) throw new Error('Facet page styles entry changed; update the live Tailwind entry');

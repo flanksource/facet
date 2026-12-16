@@ -1,3 +1,4 @@
+export type { DiagramAlignmentGroups } from './alignment';
 export { default as Diagram } from './Diagram';
 export type { DiagramProps, IdFn } from './Diagram';
 export { default as FitFrame } from './FitFrame';
@@ -15,6 +16,8 @@ export { COLORS } from './colors';
 export type { DiagramColors } from './colors';
 export { default as ContainerNode } from './ContainerNode';
 export type { ContainerNodeProps } from './ContainerNode';
+export { default as CloudGroup, CLOUD_GROUPS } from './CloudGroup';
+export type { CloudGroupKind, CloudGroupPreset, CloudGroupProps, CloudProvider } from './CloudGroup';
 export { BrandBox, BrandContainer, BrandMark } from './BrandNodes';
 export type { BrandBoxProps, BrandContainerProps, BrandMarkProps } from './BrandNodes';
 export { DIAGRAM_ROLES, Marker, ROLE_TONES, Tile, Zone } from './RoleNodes';

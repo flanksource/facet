@@ -542,6 +542,47 @@ import { Arrow, BoxNode, DiagreDiagram } from '@flanksource/facet';
 </DiagreDiagram>
 ```
 
+### Measured return paths
+
+Save this example as `Return.sample.tsx`. A numeric column reserves pixels for a connector or label. String columns accept grid tracks. Stack related nodes inside a column and pass groups of section IDs to `equalHeights` to align their dividers.
+
+```tsx
+// @live
+import { Arrow, BoxNode, Diagram } from '@flanksource/facet';
+
+export default function ReturnSample() {
+  return (
+    <Diagram columns={['1fr', 144, '1fr']} equalHeights={id => [[id('source'), id('worker')]]}>
+      {id => <>
+        <div className="flex flex-col gap-8">
+          <BoxNode id={id('source')} title="Source" />
+          <BoxNode id={id('receipt')} title="Confirmation">
+            <span id={id('received')}>12 received</span>
+          </BoxNode>
+        </div>
+        <div className="col-start-3">
+          <BoxNode id={id('worker')} title="Worker" />
+        </div>
+        <Arrow from={id('source')} to={id('worker')} path="straight"
+          startAnchor={{ position: 'right', inset: 16 }} endAnchor={{ position: 'left', inset: 16 }}
+          labels={{ middle: '12 requests' }} labelPosition="above" labelGap={4} />
+        <Arrow from={id('worker')} to={id('receipt')} path="elbow" clearance={16}
+          startAnchor="bottom" endAnchor={[{ position: 'right', alignTo: id('received') }, 'bottom']} />
+      </>}
+    </Diagram>
+  );
+}
+```
+
+An anchor's `inset` measures pixels from the top of a vertical edge or the left of a horizontal edge. `alignTo` projects the center of a named row onto the selected edge. Supply one of these options per anchor. `elbow` prefers the fewest bends through clear lanes. The second target above lets a short card receive a return underneath. Use `data-facet-obstacle` for custom obstacles. A blocked route without a clear alternative fails the render. `clearance` sets the departure and arrival distance in pixels and respects marker size. `labelGap` sets the space between the label and the line.
+
+Facet measures the diagram after fonts load and reserves space for labels and return paths. Leave marker tips on the card boundary. Use Tailwind semantic utilities such as `border-border` and `bg-muted`. Live and static exports load inherited base styles before Facet and document overrides.
+
+```sh
+facet lint --diagrams Return.sample.tsx
+facet lint --diagrams --diagrams-ai --llm-model agent:opus:medium --verbose Return.sample.tsx
+```
+
 ### Editable markers
 
 Nodes tag their rendered DOM so visual editors can map an element back to the prop that produced it. Markers are stable `data-editable-*` attributes; they add no styling.
@@ -771,12 +812,17 @@ facet lint [options] [paths...]
   --rule <name>       Run one built-in rule
   --severity <level>  warning or error (default: warning)
   --vale              Run Vale prose checks
-  --diagrams          Detect and live-render diagram candidates (no AI)
+  --diagrams          Check rendered diagram geometry and theme tokens (no AI)
   --diagrams-ai       Review rendered diagram PNGs through Captain (requires --diagrams)
-  --llm-model         Optional Captain model selector
+  --llm-model         Captain selector such as agent:opus:medium
+  --runtime           Select a runtime name or folder for diagram lint (repeatable)
 ```
 
-`--diagrams` requires `pnpm` and Chrome/Chromium: it detects real `Diagram`, `FlowDiagram`, and `DiagreDiagram` candidates and live-renders them to surface compiler and readiness errors. It never invokes Captain or makes a model/network call. `--diagrams-ai` additionally requires the `captain` executable on `PATH` and uses the existing generic `captain prompt run` command to review each rendered PNG with the packaged structured prompt. Captain owns provider credentials, model resolution, retries, and structured-output enforcement; no diagram-specific Captain command or plugin is required. Use `--llm-model` or `FACET_LLM_MODEL` to override Captain's configured default with any Captain model selector, including Claude, OpenAI, Gemini, or another supported provider. Failures and malformed output are hard errors. `--vale` and `--diagrams` use external tools only when explicitly requested. The command exits 0 for clean input (including no supported files), 1 for findings or tool/configuration failures.
+Use a default-exported TSX or MDX sample that renders without input data. Facet looks for direct `Diagram`, `FlowDiagram` or `DiagreDiagram` JSX. An explicit diagram check with no candidates fails. Use the source template for an HTML export.
+
+`--diagrams` live-renders each sample and checks the exported DOM before PNG capture. `diagram.detached` identifies a stroke endpoint more than half a CSS pixel from its intended anchor after scaling, offsets, insets and row alignment. `diagram.arrowhead` flags a displaced marker tip, an arrowhead wing crossing the anchor edge or a zero-length final segment. `diagram.missing-border` identifies unresolved Clicky UI border tokens. If an arrow lacks `data-facet-route`, rebuild the component runtime or select a matching build with `--runtime`.
+
+`--diagrams-ai` sends Captain the PNG and a description of every connector, including node IDs and labels, path shape, resolved anchors, offsets and marker shapes. Choose a selector with `--llm-model` or `FACET_LLM_MODEL`. Confirm the model and provider with `--verbose`. Findings and failed or malformed reviews return a nonzero exit code.
 
 Examples:
 

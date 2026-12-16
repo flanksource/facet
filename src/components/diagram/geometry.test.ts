@@ -38,6 +38,7 @@ function rootWith(rects: Record<string, DOMRect>, scale = 1, offsetWidth = ROOT_
   return {
     getBoundingClientRect: () => rect(ROOT_LEFT, ROOT_TOP, ROOT_WIDTH * scale, ROOT_HEIGHT * scale),
     offsetWidth,
+    querySelectorAll: () => [],
     ownerDocument: {
       getElementById: (id: string) => elements[id] ?? null,
     },
@@ -63,6 +64,30 @@ describe('localRect', () => {
 });
 
 describe('measureArrow', () => {
+  it('moves the elbow lane below an intervening card', () => {
+    const root = rootWith({ source: rect(400, 40, 100, 60), target: rect(60, 120, 120, 100) });
+    const obstacle = { contains: () => false, getBoundingClientRect: () => rect(230, 100, 100, 110) };
+    Object.assign(root, { querySelectorAll: () => [obstacle] });
+    expect(measureArrow({ root, from: 'source', to: 'target', path: 'elbow', clearance: 20,
+      startAnchor: 'bottom', endAnchor: ['right', 'bottom'], curveness: 0.8 })?.path).toBe('M 410 80 L 410 220 L 80 220 L 80 200');
+  });
+  it('leaves the bottom and enters the aligned row with a single nonzero terminal segment', () => {
+    const root = rootWith({ source: rect(400, 40, 100, 60), target: rect(60, 120, 120, 100), row: rect(70, 180, 80, 20) }, 0.5);
+    expect(measureArrow({ root, from: 'source', to: 'target', path: 'elbow', startAnchor: 'bottom',
+      endAnchor: { position: 'right', alignTo: 'row' }, curveness: 0.8 })?.path).toBe('M 410 80 L 410 170 L 140 170');
+  });
+
+  it('drops a zero-length last leg at a 100% grid break so the marker faces left', () => {
+    const root = rootWith({ source: rect(400, 40, 100, 60), target: rect(60, 120, 120, 100) });
+    expect(measureArrow({ root, from: 'source', to: 'target', path: 'grid', gridBreak: '100%',
+      startAnchor: 'bottom', endAnchor: 'right', curveness: 0.8 })?.path).toBe('M 410 80 L 410 150 L 140 150');
+  });
+
+  it('routes below both cards when a bottom departure cannot reach the side directly', () => {
+    const root = rootWith({ source: rect(400, 40, 100, 180), target: rect(60, 120, 120, 100) });
+    expect(measureArrow({ root, from: 'source', to: 'target', path: 'elbow', clearance: 20,
+      startAnchor: 'bottom', endAnchor: ['right', 'bottom'], curveness: 0.8 })?.path).toBe('M 410 200 L 410 220 L 80 220 L 80 200');
+  });
   const root = rootWith({
     source: rect(100, 100, 100, 60),
     target: rect(400, 120, 120, 80),
@@ -94,8 +119,8 @@ describe('measureArrow', () => {
       startAnchor: { position: 'right', offset: { y: -8 } },
       to: 'target',
     })).toMatchObject({
-      end: { x: 360, y: 152 },
-      start: { x: 160, y: 102 },
+      end: { x: 360, y: 152, position: 'left', offset: { x: 0, y: 12 } },
+      start: { x: 160, y: 102, position: 'right', offset: { x: 0, y: -8 } },
     });
   });
 

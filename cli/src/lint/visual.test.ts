@@ -30,7 +30,7 @@ describe('Captain visual review contract', () => {
       return { stdout: machineResult(), stderr: '' };
     };
 
-    const result = await runVisualReview('/repo/diagram.tsx', '/tmp/diagram.png', '/repo', runner, 'api:claude-sonnet-4-6');
+    const result = await runVisualReview('/repo/diagram.tsx', '/tmp/diagram.png', '/repo', runner, { model: 'api:claude-sonnet-4-6', arrows: [] });
     expect(call?.command).toBe('captain');
     expect(call?.cwd).toBe('/repo');
     expect(call?.args.slice(0, 3)).toEqual(['--json', 'prompt', 'run']);
@@ -43,7 +43,7 @@ describe('Captain visual review contract', () => {
   it('omits the model flag when Captain should use its configured default', async () => {
     let args: string[] = [];
     const runner: ExternalToolRunner = async (_command, received) => { args = received; return { stdout: machineResult({ pass: true, summary: 'good', issues: [] }), stderr: '' }; };
-    await runVisualReview('/repo/diagram.tsx', '/tmp/diagram.png', '/repo', runner);
+    await runVisualReview('/repo/diagram.tsx', '/tmp/diagram.png', '/repo', runner, { arrows: [] });
     expect(args).not.toContain('--model');
   });
 

@@ -77,12 +77,17 @@ tasks:
       - node cli/scripts/pack-npm-cli.cjs "{{.CLI_VERSION}}" "{{.CLI_NPM_PACKAGE_DIR}}"
 
   install:
-    desc: "Build and globally install the local @flanksource/facet-cli package, replacing the active facet executable"
+    desc: "Rebuild the CLI, replace the active facet executable and verify the installed bundle"
+    vars:
+      ACTIVE_FACET:
+        sh: command -v facet || printf '%s/bin/facet' "$(npm prefix --global)"
     deps:
       - build:npm-cli
     cmds:
       - npm install --global --force --install-links "{{.CLI_NPM_PACKAGE_DIR}}"
-      - ln -sf "$(npm root --global)/@flanksource/facet-cli/facet.cjs" "$(which facet)"
+      - ln -sf "$(npm root --global)/@flanksource/facet-cli/facet.cjs" "{{.ACTIVE_FACET}}"
+      - cmp "{{.CLI_NPM_PACKAGE_DIR}}/facet.cjs" "{{.ACTIVE_FACET}}"
+      - facet --version
 
   install:symlink:
     desc: "Globally link the local Facet CLI and component library to this checkout"

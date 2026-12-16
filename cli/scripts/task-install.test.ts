@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { load } from 'js-yaml';
 
 interface TaskDefinition {
+  vars?: Record<string, { sh: string }>;
   dir?: string;
   sources?: string[];
   deps?: string[];
@@ -32,14 +33,16 @@ const taskfile = load(readFileSync(resolve(repoRoot, 'Taskfile.yml'), 'utf8')) a
 const INSTALL_TIMEOUT_MS = 300_000;
 
 describe('task install', () => {
-  it('installs the locally built npm package globally and replaces an existing binary', () => {
-    expect(taskfile.tasks.install.cmds).toContain(
+  it('rebuilds the CLI and verifies the executable selected before npm changes PATH resolution', () => {
+    expect(taskfile.tasks.install.deps).toEqual(['build:npm-cli']);
+    expect(taskfile.tasks['build:npm-cli'].cmds).toContain('pnpm --dir cli run build:bundle');
+    expect(taskfile.tasks.install.vars?.ACTIVE_FACET.sh).toContain('command -v facet');
+    expect(taskfile.tasks.install.cmds).toEqual([
       'npm install --global --force --install-links "{{.CLI_NPM_PACKAGE_DIR}}"',
-    );
-    expect(taskfile.tasks.install.cmds).toContain(
-      'ln -sf "$(npm root --global)/@flanksource/facet-cli/facet.cjs" "$(which facet)"',
-    );
-    expect(taskfile.tasks.install.cmds?.join('\n')).not.toContain('/usr/local/bin');
+      'ln -sf "$(npm root --global)/@flanksource/facet-cli/facet.cjs" "{{.ACTIVE_FACET}}"',
+      'cmp "{{.CLI_NPM_PACKAGE_DIR}}/facet.cjs" "{{.ACTIVE_FACET}}"',
+      'facet --version',
+    ]);
   });
 
   it('links the CLI package and component library to this checkout', () => {

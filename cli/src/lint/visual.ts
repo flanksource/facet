@@ -100,9 +100,10 @@ export async function runVisualReview(
   pngPath: string,
   cwd: string,
   runner: ExternalToolRunner,
-  model?: string,
+  { model, arrows }: { model?: string; arrows: string[] },
 ): Promise<VisualReview> {
   const args = ['--json', 'prompt', 'run', assetPath(PROMPT_NAME), '--attach', pngPath, '--no-stream'];
+  if (arrows.length) args.push('--var', `arrows=${arrows.join('\n')}`);
   if (model?.trim()) args.push('--model', model.trim());
   const { stdout } = await runner('captain', args, { cwd });
   const result = parseCaptainVisualResponse(stdout);

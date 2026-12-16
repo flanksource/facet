@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { libraryCode, writePublishedRuntime } from '../../test/fixtures/published-runtime.js';
 import { catalogPackage, catalogVersion, clicky, facet } from './layers.js';
 import { linkRuntimeModules, readPublishedGraph } from './published-graph.js';
@@ -78,7 +78,7 @@ describe('readPublishedGraph across independent runtime roots', () => {
     expect(() => readPublishedGraph([{ directory: clickyRoot }])).toThrow(`No runtime in the chain provides ${facet}`);
   });
 
-  it('serves each catalog export from the runtime that published it, the lowest runtime winning a shared specifier', () => {
+  it('takes a shared specifier and its version from the highest runtime', () => {
     const clickyRoot = runtime('clicky', { libraries: [clicky], catalog: { specifier: 'left-pad', package: 'left-pad', version: '1.3.0', layer: 'clicky', code: 'export default "clicky left-pad";' } });
     const facetRoot = runtime('facet', { libraries: [facet], catalog: { specifier: 'right-pad', package: 'right-pad', version: '2.0.0', layer: 'facet', code: 'export default "facet right-pad";' } });
     const projectRoot = runtime('project', { libraries: [], catalog: { specifier: 'left-pad', package: 'left-pad', version: '9.9.9', layer: 'project', code: 'export default "project left-pad";' } });
@@ -89,7 +89,7 @@ describe('readPublishedGraph across independent runtime roots', () => {
       left: served(graph, 'left-pad'),
       right: served(graph, 'right-pad'),
       leftVersion: graph.versions['left-pad'],
-    }).toEqual({ left: 'export default "clicky left-pad";', right: 'export default "facet right-pad";', leftVersion: '1.3.0' });
+    }).toEqual({ left: 'export default "project left-pad";', right: 'export default "facet right-pad";', leftVersion: '9.9.9' });
   });
 });
 
@@ -98,7 +98,10 @@ describe('readPublishedGraph catalog files shared by several runtimes', () => {
   const shared = { specifier: '@vercel/oidc', package: '@vercel/oidc', version: '3.2.0', layer: 'clicky-ui' };
   const target = `${catalogPackage}@${catalogVersion}/clicky-ui/@vercel/oidc.mjs`;
 
-  it('composes runtimes whose builds of one package file differ, taking the file and its digest from the lowest runtime', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('warns on conflicting builds and takes the file and both digests from the highest runtime', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const lowest = 'export default "oidc built by the lowest runtime";';
     const higher = 'export default "oidc built by the bundled runtime";';
     const clickyRoot = runtime('clicky', { libraries: [clicky], catalog: { ...shared, code: lowest } });
@@ -111,10 +114,12 @@ describe('readPublishedGraph catalog files shared by several runtimes', () => {
       served: served(graph, '@vercel/oidc'),
       composedDigest: graph.integrity[target],
       catalogDigest: graph.catalog.integrity[target],
-    }).toEqual({ served: lowest, composedDigest: sha384(lowest), catalogDigest: sha384(lowest) });
+    }).toEqual({ served: higher, composedDigest: sha384(higher), catalogDigest: sha384(higher) });
+    expect(warning).toHaveBeenCalledWith(expect.any(String), expect.stringContaining(target));
   });
 
-  it('still rejects a runtime whose catalog contradicts the digest of a library file', () => {
+  it('warns and retains the owning library digest when a catalog contradicts it', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const clickyRoot = runtime('clicky', { libraries: [clicky] });
     const facetRoot = runtime('facet', { libraries: [facet] });
     const projectRoot = runtime('project', { libraries: [] });
@@ -123,15 +128,18 @@ describe('readPublishedGraph catalog files shared by several runtimes', () => {
     layers.browserCatalog.integrity[`${facet}@1.0.0/entry.mjs`] = sha384('export default "tampered";');
     writeFileSync(layersPath, JSON.stringify(layers));
 
-    expect(() => readPublishedGraph([{ directory: clickyRoot }, { directory: facetRoot }, { directory: projectRoot }]))
-      .toThrow(`Conflicting runtime export integrity for ${facet}@1.0.0/entry.mjs`);
+    const graph = readPublishedGraph([{ directory: clickyRoot }, { directory: facetRoot }, { directory: projectRoot }]);
+    const path = `${facet}@1.0.0/entry.mjs`;
+    const digest = sha384(libraryCode(`${facet}@1.0.0`));
+    expect([graph.integrity[path], graph.catalog.integrity[path]]).toEqual([digest, digest]);
+    expect(warning).toHaveBeenCalledWith(expect.any(String), expect.stringContaining(path));
   });
 });
 
 describe('linkRuntimeModules', () => {
-  it('links each library from the runtime that provides it and every other package from the lowest runtime', () => {
-    const combined = runtime('combined');
-    const facetRoot = runtime('facet', { libraries: [facet] });
+  it('links each library from its owner and shared dependencies from the highest runtime', () => {
+    const combined = runtime('combined', { tools: { shared: '1.0.0' } });
+    const facetRoot = runtime('facet', { libraries: [facet], tools: { shared: '2.0.0' } });
     const graph = readPublishedGraph([{ directory: combined, libraries: [clicky] }, { directory: facetRoot }]);
     const out = join(scratch, 'modules');
 
@@ -139,9 +147,11 @@ describe('linkRuntimeModules', () => {
 
     expect({
       facet: readlinkSync(join(out, facet)),
+      shared: readlinkSync(join(out, 'shared')),
       clicky: readlinkSync(join(out, clicky)),
     }).toEqual({
       facet: join(facetRoot, 'node_modules', facet),
+      shared: join(facetRoot, 'node_modules', 'shared'),
       clicky: join(combined, 'node_modules', clicky),
     });
   });
