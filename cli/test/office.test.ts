@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import sharp from 'sharp';
 import JSZip from 'jszip';
 import { createServer, type ServerHandle } from '../src/server/preview.js';
-import { generateDOCX, generatePPTX } from '../src/generators/office.js';
+import { generateDOCX, generatePPTX, generateGFM, generateGFMAzureDevOps } from '../src/generators/office.js';
 import { renderWithServer } from '../src/utils/server-render.js';
 import { renderFormatMetadata } from '../src/server/render-format.js';
 import { officeText } from './office-xml.js';
@@ -20,7 +21,7 @@ async function assertArtifact(bytes: Buffer, format: 'docx' | 'pptx', marker: st
   expect(text).toContain(marker);
 }
 
-describe('Office CLI/library and render API', { timeout: 180000 }, () => {
+describe('Document CLI/library and render API', { timeout: 180000 }, () => {
   let scratch: string;
   let project: string;
   let server: ServerHandle;
@@ -41,6 +42,45 @@ describe('Office CLI/library and render API', { timeout: 180000 }, () => {
     if (scratch) await rm(scratch, { recursive: true, force: true });
     if (originalPriority === undefined) delete process.env['FACET_LOW_PRIORITY'];
     else process.env['FACET_LOW_PRIORITY'] = originalPriority;
+  });
+
+  it.each(['gfm', 'gfm-azure-devops'] as const)('preserves classified content policy across local, remote and cached %s', async format => {
+    const template = join(project, 'Review.tsx');
+    const logo = await sharp({ create: { width: 12, height: 8, channels: 3, background: 'green' } }).png().toBuffer();
+    await writeFile(join(project, 'logo.png'), logo);
+    await writeFile(template, `import { Page, Classified } from '@flanksource/facet';
+      export default function Review() { return <Page><h1>Report</h1><img src="./logo.png" alt="Logo"/><Classified tier="Internal">Private</Classified>
+        <blockquote className="markdown-alert markdown-alert-note">Review</blockquote></Page>; }`);
+    const options = { template, outputNameField: 'name', validate: true, verbose: false,
+      outputDir: join(scratch, format), redact: { allow: { tier: ['Public'] } } };
+    const generate = format === 'gfm' ? generateGFM : generateGFMAzureDevOps;
+    await generate(options);
+    const local = await readFile(join(options.outputDir, 'Review.md'), 'utf8');
+    expect(local).toContain('# Report');
+    const filename = local.match(/!\[Logo\]\(\.\/Review\.images\/([a-f0-9]+\.png)\)/)?.[1];
+    expect(filename).toBeDefined();
+    expect(await readFile(join(options.outputDir, 'Review.images', filename!))).toEqual(logo);
+    await generate({ ...options, outputName: 'embedded', inlineImages: true });
+    expect(await readFile(join(options.outputDir, 'embedded.md'), 'utf8')).toContain(`![Logo](data:image/png;base64,${logo.toString('base64')})`);
+    expect(local).toContain(format === 'gfm' ? '> [!NOTE]' : '> **Note**');
+    expect(local).not.toContain('Private');
+    await renderWithServer({ server: { url: server.url }, format, options: { ...options, outputName: 'remote' } });
+    expect(await readFile(join(options.outputDir, 'remote.md'), 'utf8')).toBe(local.replaceAll('Review.images/', 'remote.images/'));
+    expect(await readFile(join(options.outputDir, 'remote.images', filename!))).toEqual(logo);
+    const submit = (markdownStyle?: string) => fetch(`${server.url}/render`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: '# Review', ext: 'md', format, markdownStyle }) });
+    const result = await (await submit()).json() as { url: string };
+    expect(await (await submit()).json()).toEqual(result);
+    const cached = await fetch(server.url + result.url);
+    expect(cached.headers.get('content-type')).toBe('text/markdown');
+    expect(cached.headers.get('content-disposition')).toContain('render.md');
+    expect(await cached.text()).toContain('# Review');
+    expect((await submit('invalid')).status).toBe(400);
+    expect(await (await submit('portable')).json()).not.toEqual(result);
+    await renderWithServer({ server: { url: server.url }, format, options: { ...options, outputName: 'portable', markdownStyle: 'portable' } });
+    const portable = await readFile(join(options.outputDir, 'portable.md'), 'utf8');
+    expect(portable).toContain('> **Note**');
+    expect(portable).not.toMatch(/Private|style=|\[!NOTE\]/);
   });
 
   it.each(['docx', 'pptx'] as const)('renders local TSX to editable %s with data-based output naming', async (format) => {

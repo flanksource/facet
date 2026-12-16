@@ -37,8 +37,10 @@ export const PLAYGROUND_CONTROLS_SCRIPT = `
       document.getElementById('checkPng').innerHTML = fmt === 'png' ? '&#10003;' : '&nbsp;';
       document.getElementById('checkDocx').innerHTML = fmt === 'docx' ? '&#10003;' : '&nbsp;';
       document.getElementById('checkPptx').innerHTML = fmt === 'pptx' ? '&#10003;' : '&nbsp;';
+      document.getElementById('checkGfm').innerHTML = fmt === 'gfm' ? '&#10003;' : '&nbsp;';
+      document.getElementById('checkAzure').innerHTML = fmt === 'gfm-azure-devops' ? '&#10003;' : '&nbsp;';
       updateOutputOptions();
-      if (fmt === 'pdf' || fmt === 'png') document.getElementById('outputOptions').open = true;
+      if (['pdf', 'png', 'gfm', 'gfm-azure-devops'].includes(fmt)) document.getElementById('outputOptions').open = true;
       closeRenderMenu();
       markPreviewStale();
       writeUrlState();
@@ -62,6 +64,7 @@ export const PLAYGROUND_CONTROLS_SCRIPT = `
     }
 
     function updateOutputOptions() {
+      document.getElementById('markdownOptions').hidden = currentFormat !== 'gfm' && currentFormat !== 'gfm-azure-devops';
       document.getElementById('pdfOptions').hidden = currentFormat !== 'pdf';
       document.getElementById('runtimeOriginControl').hidden = !usesBrowserPreview();
       document.getElementById('pngOptions').hidden = currentFormat !== 'png';
@@ -101,6 +104,7 @@ export const PLAYGROUND_CONTROLS_SCRIPT = `
       const example = document.getElementById('example').value;
       if (example && example !== 'datasheet') p.set('example', example);
       if (currentFormat !== 'html') p.set('format', currentFormat);
+      if (!document.getElementById('markdownOptions').hidden && document.getElementById('markdownStyle').value === 'portable') p.set('markdownStyle', 'portable');
       if (document.getElementById('runtime').value !== 'server') p.set('runtime', document.getElementById('runtime').value);
       const runtimeOrigin = document.getElementById('runtimeOrigin').value.trim();
       if (runtimeOrigin) p.set('runtimeOrigin', runtimeOrigin);
@@ -157,8 +161,9 @@ export const PLAYGROUND_CONTROLS_SCRIPT = `
         if (tsa) document.getElementById('timestampUrl').value = tsa;
         toggleTimestamp();
       }
+      document.getElementById('markdownStyle').value = p.get('markdownStyle') === 'portable' ? 'portable' : 'auto';
       const format = p.get('format');
-      if (['pdf', 'png', 'docx', 'pptx'].includes(format)) setFormat(format);
+      if (['pdf', 'png', 'docx', 'pptx', 'gfm', 'gfm-azure-devops'].includes(format)) setFormat(format);
       if (p.has('runtimeOrigin')) document.getElementById('runtimeOrigin').value = p.get('runtimeOrigin');
       if (p.get('runtime') === 'browser') setRuntime('browser');
       if (p.has('pngWidth')) document.getElementById('pngWidth').value = p.get('pngWidth');

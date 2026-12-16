@@ -15,7 +15,7 @@ export interface ResolvedTemplate {
   resolvedSha?: string;
 }
 
-export type RenderFormat = 'html' | 'pdf' | 'png' | 'docx' | 'pptx';
+export type RenderFormat = 'html' | 'pdf' | 'png' | 'docx' | 'pptx' | 'gfm' | 'gfm-azure-devops';
 export type HTMLExportMode = 'linked' | 'inline' | 'bundle';
 
 export interface PNGViewport {
@@ -49,6 +49,9 @@ export interface GenerateOptions {
   outputNameField: string;
   cssScope?: string;
   htmlMode?: HTMLExportMode;
+  /** Embed Markdown images as data URIs instead of writing a sibling asset directory. */
+  inlineImages?: boolean;
+  markdownStyle?: import('./markdown/policy.js').MarkdownStyle;
   htmlRuntimeOrigin?: string;
   schema?: string;
   srcDir?: string;

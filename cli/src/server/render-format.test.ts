@@ -3,8 +3,8 @@ import { renderContentTypeMetadata, renderFormatMetadata } from './render-format
 import { readFileSync } from 'node:fs';
 import { load } from 'js-yaml';
 
-describe('Office format metadata', () => {
-  it('publishes the Office formats and binary response MIME types in OpenAPI', () => {
+describe('Document format metadata', () => {
+  it('publishes the document formats and binary response MIME types in OpenAPI', () => {
     const schema = load(readFileSync(new URL('../../../openapi.yaml', import.meta.url), 'utf8')) as {
       components: {
         schemas: {
@@ -15,8 +15,8 @@ describe('Office format metadata', () => {
       };
       paths: Record<string, { get: { responses: { '200': { content: Record<string, unknown> } } } }>;
     };
-    expect(schema.components.schemas.RenderRequest.properties.format.enum).toEqual(['html', 'pdf', 'png', 'docx', 'pptx']);
-    for (const format of ['docx', 'pptx'] as const) expect(Object.keys(schema.paths['/results/{id}'].get.responses['200'].content)).toContain(renderFormatMetadata(format).contentType);
+    expect(schema.components.schemas.RenderRequest.properties.format.enum).toEqual(['html', 'pdf', 'png', 'docx', 'pptx', 'gfm', 'gfm-azure-devops']);
+    for (const format of ['docx', 'pptx', 'gfm', 'gfm-azure-devops'] as const) expect(Object.keys(schema.paths['/results/{id}'].get.responses['200'].content)).toContain(renderFormatMetadata(format).contentType);
   });
   it.each([
     ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],

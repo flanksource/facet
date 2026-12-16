@@ -83,7 +83,7 @@ describe('page size override requests', () => {
       .rejects.toThrow('pageSizeOverride');
   });
 
-  it.each(['html', 'docx', 'pptx'])('rejects size overrides for %s', async (format) => {
+  it.each(['html', 'docx', 'pptx', 'gfm', 'gfm-azure-devops'])('rejects size overrides for %s', async (format) => {
     await expect(parseRenderRequest(jsonRequest({ code: 'export default null', format, pageSizeOverride: 'a4' }), MAX_UPLOAD))
       .rejects.toThrow('pageSizeOverride requires PNG or PDF');
   });
@@ -95,12 +95,16 @@ describe('page size override requests', () => {
 });
 
 describe('Office render requests', () => {
-  it.each(['docx', 'pptx'])('accepts %s in JSON, multipart and gzip requests', async (format) => {
+  it.each(['gfm', 'gfm-azure-devops'])('rejects embedFormat for %s', async format => {
+    await expect(parseRenderRequest(jsonRequest({ code: 'export default null', format, embedFormat: 'pdf' }), MAX_UPLOAD)).rejects.toThrow(/embedFormat/);
+  });
+
+  it.each(['docx', 'pptx', 'gfm', 'gfm-azure-devops'])('accepts %s in JSON, multipart and gzip requests', async (format) => {
     for (const request of [jsonRequest({ code: 'export default null', format }), multipartRequest({ format }), gzipRequest(`?format=${format}`)]) {
       expect((await parseRenderRequest(request, MAX_UPLOAD)).format).toBe(format);
     }
   });
-  it.each(['docx', 'pptx'])('rejects incompatible %s render options', async (format) => {
+  it.each(['docx', 'pptx', 'gfm', 'gfm-azure-devops'])('rejects incompatible %s render options', async (format) => {
     for (const options of [{ pdfOptions: {} }, { pngOptions: {} }, { encryption: { ownerPassword: 'example-password' } }, { signature: { selfSigned: true } }]) {
       await expect(parseRenderRequest(jsonRequest({ code: 'export default null', format, ...options }), MAX_UPLOAD)).rejects.toThrow(/options|Options/);
     }

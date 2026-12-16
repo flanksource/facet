@@ -21,12 +21,12 @@ export interface MarkdownProps {
 // Inline formatting survives everywhere; block tags only outside inline mode.
 const INLINE_TAGS = new Set([
   'br', 'span', 'strong', 'em', 'b', 'i', 'del', 'ins', 'mark', 'sub', 'sup',
-  'a', 'code', 'kbd', 'samp',
+  'a', 'code', 'kbd', 'samp', 'u', 's', 'small', 'big', 'abbr',
 ]);
 
 const BLOCK_TAGS = new Set([
   'p', 'hr', 'div', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'pre', 'blockquote',
-  'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+  'details', 'summary', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
 ]);
 
@@ -86,12 +86,27 @@ function isSafeURL(value: string): boolean {
   return !scheme || SAFE_SCHEMES.has(scheme[1]);
 }
 
-function renderAttrs(attrs: string): string {
+function safeStyle(value: string) {
+  return value.split(';').map(part => part.trim()).filter(part =>
+    /^(?:color|background-color|font-size|font-weight|padding|border|border-radius|font-family):\s*(?:[a-z0-9#.% -]+|rgba?\([\d.,% ]+\))$/i.test(part)
+  ).join(';');
+}
+
+function renderAttrs(attrs: string, name: string): string {
   const kept: string[] = [];
   const pattern = /([\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(attrs)) !== null) {
     const [, attr, dq, sq, bare] = match;
+    if (attr === 'open' && name === 'details') {
+      kept.push('open');
+      continue;
+    }
+    if (attr === 'style' && ['span', 'mark', 'td', 'th'].includes(name)) {
+      const style = safeStyle(dq ?? sq ?? bare ?? '');
+      if (style) kept.push(`style="${style}"`);
+      continue;
+    }
     if (!ALLOWED_ATTRS.test(attr)) continue;
     const value = dq ?? sq ?? bare ?? '';
     if ((attr.toLowerCase() === 'href' || attr.toLowerCase() === 'src') && !isSafeURL(value)) continue;
@@ -236,7 +251,7 @@ export function sanitizeHTML(html: string, options?: { inline?: boolean }): stri
     }
     if (!allowed.has(name)) continue;
 
-    out += close ? `</${name}>` : `<${name}${renderAttrs(attrs)}>`;
+    out += close ? `</${name}>` : `<${name}${renderAttrs(attrs, name)}>`;
   }
   return out;
 }

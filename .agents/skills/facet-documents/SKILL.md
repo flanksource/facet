@@ -120,6 +120,8 @@ Grid children need `min-w-0` to shrink below their content width. `examples/kitc
 
 ## Markdown and MDX
 
+Export with `facet gfm examples/markdown/Review.tsx -o output/review.md` or `facet gfm-azure-devops examples/markdown/Review.tsx -o output/comment.md` for PR comments. Both link to a sibling `<name>.images/` directory. Use `--inline` for Base64. Pass the linked Markdown to `gavel pr comment <PR> --body-file output/comment.md --dry-run` to validate image paths. Use `--live` for diagrams.
+
 `facet pdf report.md` works with zero React — the file is auto-wrapped in a `<Page>` with `prose` styling. GitHub alerts (`> [!NOTE]`, `> [!WARNING]`, …) render as callouts, and GFM tables/footnotes are on by default.
 
 Frontmatter configures **plugins only** (`remarkPlugins:` / `rehypePlugins:`) — there is no frontmatter for page size, margins or title. For components and JSX, use `.mdx`. Classified content uses `<Classified tier="Internal">` plus `--allow`, and fails closed.

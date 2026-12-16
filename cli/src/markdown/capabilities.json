@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "features": {
+    "textColor": {
+      "github": "unsupported",
+      "azure": "supported"
+    },
+    "badgeStyle": {
+      "github": "unsupported",
+      "azure": "supported"
+    },
+    "typography": {
+      "github": "unsupported",
+      "azure": "supported"
+    },
+    "underline": {
+      "github": "unsupported",
+      "azure": "supported"
+    },
+    "abbreviation": {
+      "github": "unsupported",
+      "azure": "supported"
+    },
+    "tableStyle": {
+      "github": "unsupported",
+      "azure": "supported"
+    },
+    "styledMark": {
+      "github": "partial",
+      "azure": "supported"
+    },
+    "mark": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "monospace": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "inlineTags": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "mathColor": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "mathSymbols": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "unicodeProgress": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "alignedTables": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "inlineTables": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "images": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "imageSize": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "diff": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "details": {
+      "github": "supported",
+      "azure": "supported"
+    },
+    "mathBoxes": {
+      "github": "unsupported",
+      "azure": "unsupported"
+    },
+    "htmlProgress": {
+      "github": "unsupported",
+      "azure": "unsupported"
+    },
+    "rule": {
+      "github": "supported",
+      "azure": "unsupported"
+    },
+    "stackedRules": {
+      "github": "supported",
+      "azure": "unsupported"
+    },
+    "alerts": {
+      "github": "supported",
+      "azure": "unsupported"
+    },
+    "swatches": {
+      "github": "supported",
+      "azure": "unsupported"
+    }
+  }
+}

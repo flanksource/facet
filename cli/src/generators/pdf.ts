@@ -58,7 +58,7 @@ export async function generatePDF(options: GenerateOptions): Promise<void> {
 
   logger.info('Generating HTML...');
   const outputDir = resolve(process.cwd(), options.outputDir);
-  const { html, outputName } = await profiler.measure('html', () => renderTemplateHTML({
+  const { html, outputName, consumerRoot, templatePath } = await profiler.measure('html', () => renderTemplateHTML({
     options: { ...options, timings },
     liveLayout: pdfSnapshotLayout({ override: options.pageSizeOverride, defaultSize: options.pageSize, landscape: options.landscape }),
   }));
@@ -101,6 +101,7 @@ export async function generatePDF(options: GenerateOptions): Promise<void> {
   await timings.measure('pdf-generation', () =>
     profiler.measure('chromium-and-pdf', () => generatePDFFromHTML({
       html: finalHTML,
+      source: { root: consumerRoot ?? process.cwd(), entryFile: templatePath },
       outputPath: pdfPath,
       logger,
       debug: options.debug,

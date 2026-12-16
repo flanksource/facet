@@ -64,6 +64,20 @@ export const PLAYGROUND_RENDER_SCRIPT = `
         return frame;
       }
       if (!payload.url) throw new Error('Render returned empty result');
+      if (payload.contentType === 'text/markdown') {
+        const response = await fetch(payload.url);
+        if (!response.ok) throw new Error('Markdown download failed (HTTP ' + response.status + ')');
+        const panel = document.createElement('div');
+        const download = document.createElement('a');
+        download.href = payload.url;
+        download.download = 'document.md';
+        download.textContent = 'Download Markdown';
+        const source = document.createElement('pre');
+        source.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';
+        source.textContent = await response.text();
+        panel.append(download, source);
+        return panel;
+      }
       if (payload.contentType === 'image/png') {
         const img = document.createElement('img');
         img.alt = 'PNG render';
@@ -78,6 +92,7 @@ export const PLAYGROUND_RENDER_SCRIPT = `
 
     function buildServerRequest(format) {
       const body = { ...readPlaygroundSource(), format };
+      if (format === 'gfm' || format === 'gfm-azure-devops') body.markdownStyle = document.getElementById('markdownStyle').value;
       const pageSize = document.getElementById('pageSize').value;
       const landscape = document.getElementById('landscape').checked;
       const debug = document.getElementById('debug').checked;

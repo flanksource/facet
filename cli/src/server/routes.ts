@@ -1,3 +1,4 @@
+import { markdownVersion } from '../markdown/policy.js';
 import { discoverThemes, themeFingerprint } from '../builders/themes.js';
 import type { WorkspaceThemes } from './workspace-themes.js';
 import { randomBytes } from 'node:crypto';
@@ -295,6 +296,8 @@ export function cacheKeyForRequest(parsed: ParsedRenderRequest, config: ServerCo
     fontSize: parsed.fontSize,
     embedFormat: parsed.embedFormat,
     embedSize: parsed.embedSize,
+    markdownVersion: parsed.format === 'gfm' || parsed.format === 'gfm-azure-devops' ? markdownVersion : undefined,
+    markdownStyle: parsed.markdownStyle,
     pageSizeOverride: parsed.pageSizeOverride,
     htmlMode: parsed.htmlMode,
     htmlRuntimeOrigin: parsed.htmlRuntimeOrigin,
@@ -478,7 +481,7 @@ async function doRender(options: DirectRenderOptions): Promise<Response> {
     if (signal?.aborted) abort();
     let workerHealthy = true;
     try {
-      const output = await renderBinary({ browser: worker.browser, html, parsed, timings, logger, consumerRoot: resolved.consumerRoot });
+      const output = await renderBinary({ browser: worker.browser, html, parsed, timings, logger, entryFile: resolved.entryFile, consumerRoot: resolved.consumerRoot });
       signal?.throwIfAborted();
       const storageKey = cacheable ? cacheKey : freshResultKey();
       cache.set(storageKey, metadata.contentType, output);
@@ -577,7 +580,7 @@ async function doRenderStreamed(options: StreamRenderOptions): Promise<RenderArt
     const worker = await pool.acquire();
     let workerHealthy = true;
     try {
-      const output = await renderBinary({ browser: worker.browser, html, parsed, timings, logger, progress, consumerRoot: resolved.consumerRoot });
+      const output = await renderBinary({ browser: worker.browser, html, parsed, timings, logger, entryFile: resolved.entryFile, progress, consumerRoot: resolved.consumerRoot });
       if (parsed.output === 's3' && s3) progress.emit('uploading', 'Uploading to S3...');
       return { content: output, metadata };
     } catch (error) {

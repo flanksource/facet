@@ -32,7 +32,7 @@ export const CountBadge = React.memo(function CountBadge({
   }, [value]);
 
   return (
-    <span
+    <span data-markdown-kind="badge"
       className={`${widthHeightClassName} ${className} ${spanClassName} inline items-center justify-center py-0.5 ${roundedClass} font-medium ${colorClass}`}
       title={title}
     >

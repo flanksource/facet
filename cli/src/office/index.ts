@@ -1,3 +1,4 @@
+import { captureVisual } from '../utils/capture-visual.js';
 import type { RenderBrowser } from '../browser/chrome.js';
 import { performance } from 'node:perf_hooks';
 import { Logger } from '../utils/logger.js';
@@ -44,8 +45,6 @@ export async function generateOfficeBuffer(options: {
         if (block.kind === 'image') {
           const startedAt = performance.now();
           if (block.box.width <= 0 || block.box.height <= 0) throw new Error(`Office visual has no measurable size: ${block.source}`);
-          const element = await page.$(`[data-facet-office-media="${block.mediaId}"]`);
-          if (!element) throw new Error(`Office visual disappeared: ${block.source}`);
           if (block.format === 'pdf') {
             const result = await renderOfficeDiagram({ context, html: snapshot, block, viewport: layout.viewport, deviceScaleFactor: embed.size });
             block.data = result.pdf;
@@ -54,16 +53,9 @@ export async function generateOfficeBuffer(options: {
             logVisual({ logger, format: options.format, action: 'generated', block: { ...block, format: 'png' }, elapsedMs: result.timings.png });
           } else {
             const selector = `[data-facet-office-media="${block.mediaId}"]`;
-            const isolation = await page.addStyleTag({ content: `body *:not(${selector}):not(${selector} *):not(:has(${selector})) { visibility: hidden !important; }` });
-            try {
-              block.data = await element.screenshot({ type: 'png', omitBackground: true });
-            } finally {
-              await isolation.evaluate((style) => style.remove());
-              await isolation.dispose();
-            }
+            block.data = await captureVisual(page, selector);
             logVisual({ logger, format: options.format, action: 'generated', block, elapsedMs: performance.now() - startedAt });
           }
-          await element.dispose();
         }
         if (block.kind === 'group') await hydrate(block.blocks);
         if (block.kind === 'table') for (const row of block.rows) for (const cell of row.cells) await hydrate(cell.blocks);

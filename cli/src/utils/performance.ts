@@ -17,6 +17,7 @@ const RENDER_PHASES = [
   { name: 'pdf-generation', description: 'PDF generation' },
   { name: 'png-generation', description: 'PNG generation' },
   { name: 'docx-generation', description: 'DOCX generation' },
+  { name: 'markdown-generation', description: 'Markdown generation' },
   { name: 'pptx-generation', description: 'PPTX generation' },
   { name: 'post-processing', description: 'Post-processing' },
   { name: 'timestamping', description: 'Timestamping' },

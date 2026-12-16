@@ -64,7 +64,7 @@ describe('resolveFacetURL', () => {
 });
 
 describe('renderWithServer', () => {
-  it.each(['docx', 'pptx'] as const)('uploads %s requests and writes the binary result without PDF options', async (format) => {
+  it.each(['docx', 'pptx', 'gfm', 'gfm-azure-devops'] as const)('uploads %s requests and writes the binary result without PDF options', async (format) => {
     const bytes = Buffer.from(`PK-${format}-result`);
     let received = '';
     const facetURL = await listen(async (request, response) => {
@@ -80,8 +80,17 @@ describe('renderWithServer', () => {
     expect(received).toContain(`"format":"${format}"`);
     expect(received).toContain('"fontSize":20');
     expect(received).not.toContain('"pdfOptions"');
-    await expect(readFile(join(options.outputDir, `report.${format}`))).resolves.toEqual(bytes);
+    await expect(readFile(join(options.outputDir, `report.${format.startsWith('gfm') ? 'md' : format}`))).resolves.toEqual(bytes);
   });
+  it('protects Markdown input from being overwritten by the remote result', async () => {
+    const { root, options } = await fixture();
+    const template = join(root, 'report.md');
+    await writeFile(template, '# Source');
+    const facetURL = await listen((request, response) => response.end(request.url === '/render' ? '{"url":"/results/report"}' : '# Result'));
+    await expect(renderWithServer({ server: { url: facetURL }, format: 'gfm', options: { ...options, template, outputDir: root } })).rejects.toThrow(/overwrite/);
+    expect(await readFile(template, 'utf8')).toBe('# Source');
+  });
+
   it('uploads the project and writes returned HTML to the requested output', async () => {
     const received: { method?: string; contentType?: string; body?: string } = {};
     const facetURL = await listen(async (request, response) => {

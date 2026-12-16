@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import '@testing-library/jest-dom/vitest';
+
 import { render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown, { renderMarkdown, markdownToPlainText, sanitizeHTML } from './Markdown';
@@ -103,6 +103,11 @@ describe('Markdown', () => {
       expect(html).not.toContain('alert');
       expect(html).not.toContain('iframe');
       expect(html).toBe('abc');
+    });
+
+    it('preserves safe Markdown annotations without loading CSS resources', () => {
+      const result = sanitizeHTML('<details open><summary>More</summary><span style="color:#15803d;background:url(x);position:fixed">Ready</span></details>');
+      expect(result).toBe('<details open><summary>More</summary><span style="color:#15803d">Ready</span></details>');
     });
 
     it('removes event handler attributes', () => {

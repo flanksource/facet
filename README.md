@@ -156,6 +156,32 @@ facet pdf report.mdx --live --embed-format png --embed-size 3x -o output/
 
 `facet pdf --embed-format png` rasterizes each outermost figure, `<FitFrame>` and diagram (captions included) and keeps the remaining text vector; `--embed-size` without `--embed-format png` is rejected for PDF because it would have no effect. Office layout can differ from PDF and browser output. Interactive controls and unsupported content fail explicitly. Configure sizes and chrome in the template; PDF encryption/signing and PNG capture options do not apply. The playground provides Office downloads alongside a labeled HTML source preview. See [the runnable Office example](examples/office/README.md).
 
+### 5. Export Markdown with linked images
+
+```bash
+facet gfm examples/markdown/Review.tsx -o output/review.md
+facet pdf output/review.md --skip-modules -o output/review.pdf
+facet gfm-azure-devops examples/markdown/Review.tsx -o output/comment.md
+```
+
+Both commands write one UTF-8 Markdown file per template. Images are stored next to it in `<name>.images/`, with identical images sharing a file. Keep that directory beside the Markdown when moving it. Headings, links, lists, checkboxes, code and tables remain editable. Facet reads columns in document order and omits print headers, footers and speaker notes. Use `--live` for diagrams and the usual `--allow` flags for classified regions.
+
+`gfm` writes GitHub alerts. `gfm-azure-devops` writes bold labels in blockquotes for pull request comments. Neither command posts comments. Charts, diagrams, canvas and SVG content become PNGs. For a single self-contained file, use `--inline`. Hosted PR viewers may block Base64 images.
+
+Use `--markdown-style auto` (the default) for platform formatting. GitHub gets emphasized badges, native color previews and LaTeX progress bars. Azure DevOps gets inline badge and table colors and Unicode bars. Each bar includes a numeric value. Use `--markdown-style portable` for the shared subset, including Unicode progress, bold callout labels, aligned tables, sized images and collapsible sections. The render API accepts `markdownStyle` with the same values. HTTP(S) images remain external in both modes.
+
+Components can supply semantic hints through `data-markdown-kind` (badge, status, progress or callout), `data-markdown-tone`, `data-markdown-symbol` and `data-markdown-text`. Use `data-markdown-code` for inline code or `data-markdown-fence` with `data-markdown-language` for a block. Use `data-markdown-math` for color and symbol expressions or `data-markdown-color` for a color literal. Keep hints inside the same classified region as the content. The exporter only processes the permitted DOM.
+
+The versioned matrix lives in `cli/src/markdown/capabilities.json`. Regenerate Clicky's Go profile with `node cli/scripts/markdown-capabilities.mjs ../clicky` and verify it with `node cli/scripts/markdown-capabilities.mjs ../clicky --check`. Select `api.MarkdownPlatformGitHub` or `api.MarkdownPlatformAzureDevOps` in `api.MarkdownOptions.Platform`.
+
+When rendering Markdown or MDX to PDF, Facet resolves relative images from the document's directory and embeds them in the PDF. Keep images inside the template project. The PDF uses the Markdown theme and reflows the content, so page breaks may differ from the original TSX.
+
+Components can provide plain text with `data-markdown-text`, inline code with `data-markdown-code`, or a fenced code block with `data-markdown-fence`. The exporter treats the attribute value as literal content. Add `data-markdown-layout=""` on a container to separate flex and grid items, convert simple monospace spans to code and omit small decorative SVGs. Wrap restricted content in `Classified` so the same access policy applies before export.
+
+To prepare a comment, run `gavel pr comment 42 --body-file output/comment.md --dry-run` in the target repository. Remove `--dry-run` to upload the local images and post the comment with hosted links.
+
+Use `generateGFM` or `generateGFMAzureDevOps` from `@flanksource/facet/cli` with the same template and output options. Set `inlineImages: true` to embed images. The server transports a self-contained `text/markdown` result. The remote CLI writes linked files by default, just like the local CLI.
+
 ### Render PNG/PDF in multiple sizes
 
 Use repeatable `--sizes` with exact presets or quoted globs. Facet lays out every variant at its selected size and appends the size to the filename:

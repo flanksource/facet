@@ -39,7 +39,7 @@ export default function ScoreGauge({ score, label, size = 'md', className = '', 
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
 
   return (
-    <div className={`flex flex-col items-center ${className}`}>
+    <div data-markdown-kind="progress" role="progressbar" aria-label={label} aria-valuenow={normalizedScore} aria-valuemax={10} aria-valuetext={`${normalizedScore}/10`} className={`flex flex-col items-center ${className}`}>
       <div className={`relative ${config.container}`}>
         {/* Background circle */}
         <svg className="transform -rotate-90" viewBox="0 0 100 100">

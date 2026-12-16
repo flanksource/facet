@@ -49,13 +49,20 @@ export const Gauge: FC<GaugeProps> = memo(
     return (
       <div className="m-2 inline-block">
         <div className="relative" style={{ width }}>
-          <svg viewBox="-1 -1 2 1" width="100%">
+          <svg
+            data-markdown-kind="progress"
+            role="meter"
+            aria-valuemin={minValue}
+            aria-valuemax={maxValue}
+            aria-valuenow={value}
+            aria-valuetext={`${value}${units} / ${maxValue}${units}`}
+            viewBox="-1 -1 2 1" width="100%">
             <path d={backgroundArc || ''} fill={arcBgColor} />
             <path d={filledArc || ''} fill={arcColor} />
           </svg>
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-center">
             {label || (
-              <span className="text-lg font-semibold">
+              <span data-markdown-text="" className="text-lg font-semibold">
                 {value}{units}
               </span>
             )}

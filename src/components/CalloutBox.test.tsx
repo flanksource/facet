@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import '@testing-library/jest-dom/vitest';
 import { render, screen } from '@testing-library/react';
 import CalloutBox, { type CalloutVariant } from './CalloutBox';
 import { ALERT_ICON_PATHS, type AlertTone } from './utils/alertIcons';
@@ -28,8 +27,10 @@ describe('CalloutBox', () => {
 
       const wrapper = container.firstChild as HTMLElement;
       expect(wrapper.className).toContain(TONE_ACCENTS[tone]);
+      expect(wrapper.dataset.facetCallout).toBe(tone);
+      expect(wrapper.querySelector('[data-callout-default-label]')?.textContent).toBe(tone[0].toUpperCase() + tone.slice(1));
       // Capitalised tone name, e.g. `note` -> `Note`.
-      expect(screen.getByText(tone[0].toUpperCase() + tone.slice(1))).toBeInTheDocument();
+      expect(screen.getByText(tone[0].toUpperCase() + tone.slice(1)).getRootNode({ composed: true })).toBe(document);
     });
 
     it('draws the same glyph the markdown plugin injects', () => {
@@ -58,7 +59,7 @@ describe('CalloutBox', () => {
         </CalloutBox>,
       );
 
-      expect(screen.getByTestId('detail-question')).toBeInTheDocument();
+      expect(screen.getByTestId('detail-question').getRootNode({ composed: true })).toBe(document);
       expect(container.querySelector('svg.octicon')).toBeNull();
       expect((container.firstChild as HTMLElement).className).toContain('border-l-amber-500');
     });
@@ -100,15 +101,16 @@ describe('CalloutBox', () => {
         </CalloutBox>,
       );
 
-      expect(screen.getByText('N14')).toBeInTheDocument();
-      expect(screen.getByText('Correction')).toBeInTheDocument();
-      expect(screen.getByText('Jonno')).toBeInTheDocument();
+      expect(screen.getByText('N14').getRootNode({ composed: true })).toBe(document);
+      expect(screen.getByText('Correction').getRootNode({ composed: true })).toBe(document);
+      expect(screen.getByText('Jonno').getRootNode({ composed: true })).toBe(document);
     });
 
     it('lets an explicit label override the tone name', () => {
       render(<CalloutBox variant="warning" label="Gap">Body copy.</CalloutBox>);
 
-      expect(screen.getByText('Gap')).toBeInTheDocument();
+      expect(screen.getByText('Gap').getRootNode({ composed: true })).toBe(document);
+      expect(screen.getByText('Gap').hasAttribute('data-callout-default-label')).toBe(false);
       expect(screen.queryByText('Warning')).toBeNull();
     });
 
@@ -118,7 +120,7 @@ describe('CalloutBox', () => {
       );
 
       expect(container.querySelector('.flex.items-baseline')).not.toBeNull();
-      expect(screen.getByText('N1')).toBeInTheDocument();
+      expect(screen.getByText('N1').getRootNode({ composed: true })).toBe(document);
     });
   });
 

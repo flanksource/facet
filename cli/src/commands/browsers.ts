@@ -21,7 +21,7 @@ Examples:
     });
   const browsers = program.command('browsers').description('Manage the headless Chrome instances that one-shot renders share')
     .addHelpText('after', `
-One-shot renders (pdf, png, docx, pptx, html --inline, lint --diagrams) connect to a pooled headless
+One-shot renders (pdf, png, docx, pptx, gfm, gfm-azure-devops, html --inline, lint --diagrams) connect to a pooled headless
 Chrome instead of starting one per command. An instance takes no new renders after an hour and closes
 once its last render finishes; the next render starts a fresh one. FACET_BROWSER_POOL=off launches a
 private Chrome per command instead.`);

@@ -412,12 +412,12 @@ export default function Badge({
 
     if (href) {
       return (
-        <a href={href} target={target} rel={rel || (target === '_blank' ? 'noopener noreferrer' : undefined)} className={wrapperClasses} style={wrapperStyle}>
+        <a href={href} target={target} rel={rel || (target === '_blank' ? 'noopener noreferrer' : undefined)} data-markdown-kind="badge" data-markdown-tone={status} className={wrapperClasses} style={wrapperStyle}>
           {labelContent}
         </a>
       );
     }
-    return <span className={wrapperClasses} style={wrapperStyle}>{labelContent}</span>;
+    return <span data-markdown-kind="badge" data-markdown-tone={status} className={wrapperClasses} style={wrapperStyle}>{labelContent}</span>;
   }
 
   // Base classes for badge container
@@ -477,7 +477,7 @@ export default function Badge({
         href={href}
         target={target}
         rel={rel || (target === '_blank' ? 'noopener noreferrer' : undefined)}
-        className={badgeClasses}
+        data-markdown-kind="badge" data-markdown-tone={status} className={badgeClasses}
         style={customStyles}
       >
         {content}
@@ -486,7 +486,7 @@ export default function Badge({
   }
 
   return (
-    <span className={badgeClasses} style={customStyles}>
+    <span data-markdown-kind="badge" data-markdown-tone={status} className={badgeClasses} style={customStyles}>
       {content}
     </span>
   );

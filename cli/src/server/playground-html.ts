@@ -217,12 +217,17 @@ ${WORKSPACE_THEME_STYLES}
         <button data-server-format onclick="setFormat('png')"><span class="check" id="checkPng">&nbsp;</span>PNG</button>
         <button data-server-format onclick="setFormat('docx')"><span class="check" id="checkDocx">&nbsp;</span>Word (DOCX)</button>
         <button data-server-format onclick="setFormat('pptx')"><span class="check" id="checkPptx">&nbsp;</span>PowerPoint (PPTX)</button>
+        <button data-server-format onclick="setFormat('gfm')"><span class="check" id="checkGfm">&nbsp;</span>GitHub Markdown</button>
+        <button data-server-format onclick="setFormat('gfm-azure-devops')"><span class="check" id="checkAzure">&nbsp;</span>Azure DevOps PR comment</button>
       </div>
     </div>
     </div>
   </div>
   <details id="outputOptions" class="render-only output-options">
     <summary>Output options</summary>
+    <div class="format-options" id="markdownOptions" hidden>
+      <label>Markdown style <select id="markdownStyle" onchange="markPreviewStale(); writeUrlState()"><option value="auto">Platform</option><option value="portable">Portable</option></select></label>
+    </div>
     <div class="toolbar">
     <div class="format-options" id="pdfOptions" hidden>
     <strong>Server PDF</strong>
