@@ -486,7 +486,8 @@ async function renderPDF(
   const dims = options.defaultPageSize ? resolvePageSize(options.defaultPageSize) : undefined;
   const viewport = dims ? { width: mmToPx(dims.width), height: mmToPx(dims.height) } : undefined;
   const scaledHtml = injectFontScale(inputHtml, options.fontSize);
-  let html = embed.format === 'png' ? await rasterizeEmbeds({ browser, html: scaledHtml, scale: embed.size, viewport }) : scaledHtml;
+  const source = options.source && /\.mdx?$/i.test(options.source.entryFile) ? options.source : undefined;
+  let html = embed.format === 'png' ? await rasterizeEmbeds({ browser, html: scaledHtml, scale: embed.size, viewport, source }) : scaledHtml;
   if (embed.format === 'png') log.info(`Rasterized figures and diagrams at ${embed.size}x`);
   // The same ratio the injected stylesheet carries, so the debug overlay
   // compares against the sizes actually in force rather than the unscaled ones.
@@ -496,8 +497,8 @@ async function renderPDF(
   try {
     if (viewport) await page.setViewport(viewport);
     await setPreparedContent(page, html);
-    if (options.source && /\.mdx?$/i.test(options.source.entryFile)) {
-      await embedLocalImages(page, options.source);
+    if (source && embed.format !== 'png') {
+      await embedLocalImages(page, source);
       html = await page.content();
     }
     if (dims) await page.addStyleTag({ content: `body { max-width: ${dims.width}mm !important; }` });

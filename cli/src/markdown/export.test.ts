@@ -3,6 +3,7 @@ import type { Browser } from 'puppeteer-core';
 import sharp from 'sharp';
 import { launchBrowser } from '../browser/chrome.js';
 import { generateMarkdownBuffer } from './index.js';
+import { rasterizeEmbeds } from '../utils/pdf-embed-raster.js';
 import { generatePDFBuffer } from '../utils/pdf-generator.js';
 import { writeMarkdown } from './files.js';
 import { readFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,12 +14,45 @@ describe('self-contained Markdown', () => {
   beforeAll(async () => { browser = await launchBrowser(); });
   afterAll(async () => { await browser?.close(); });
 
+  it('keeps progress visible in styled tables and clamps the bar', async () => {
+    const html = '<table><tr><td style="background-color:red"><progress max="100" value="75"></progress></td></tr></table>' +
+      '<div role="progressbar" aria-valuenow="150" aria-valuetext="150 points"></div>';
+    const md = (await generateMarkdownBuffer({ browser, html, format: 'gfm-azure-devops' })).toString();
+    expect(md).toContain('75%');
+    expect(md).toContain('██████████ 100% 150 points');
+  });
+
+  it('resolves project-root images and ignores invisible images', async () => {
+    const root = await mkdtemp('.tmp/images-');
+    try {
+      const logo = await sharp({create:{width:5,height:5,channels:3,background:'blue'}}).png().toBuffer();
+      await writeFile(join(root, 'logo.png'), logo);
+      const html = '<img src="/logo.png"><img style="opacity:0" src="missing.png"><img style="visibility:hidden" src="hidden.png">';
+      const md = await generateMarkdownBuffer({browser, html, format:'gfm', source:{root,entryFile:'src/index.tsx'}});
+      expect(md.toString()).toContain(logo.toString('base64'));
+      const path = join(root, 'icons.md');
+      const url = 'data:image/png;base64,' + logo.toString('base64');
+      await writeMarkdown(path, '![](' + url + ')' + url);
+      expect(await readFile(path, 'utf8')).toMatch(/^!\[\]\(\.\/icons\.images\/\w+\.png\)data:image/);
+    } finally {
+      await rm(root, {recursive:true,force:true});
+    }
+  });
+
   it('embeds a linked diagram relative to the Markdown source in the PDF', async () => {
     await mkdir('.tmp', { recursive: true });
     const root = await mkdtemp('.tmp/roundtrip-');
     try {
       await mkdir(join(root, 'notes'));
       await writeFile(join(root, 'notes/a b.png'), await sharp({ create: { width: 64, height: 32, channels: 3, background: 'blue' } }).png().toBuffer());
+      const raster = await rasterizeEmbeds({
+        browser, scale: 1, source: { root, entryFile: 'notes/report.md' },
+        html: '<figure style="width:64px;margin:0"><img style="display:block" src="./a%20b.png"></figure>',
+      });
+      const png = raster.match(/src="data:image\/png;base64,([^"]+)"/);
+      expect(png).not.toBeNull();
+      const pixel = await sharp(Buffer.from(png![1], 'base64')).resize(1, 1).removeAlpha().raw().toBuffer();
+      expect([...pixel]).toEqual([0, 0, 255]);
       const pdf = await generatePDFBuffer(browser, '<img src="./a%20b.png">', { source: { root, entryFile: 'notes/report.md' } });
       expect(pdf.toString('latin1')).toMatch(/\/Subtype\s*\/Image/);
     } finally {
@@ -172,3 +206,4 @@ describe('self-contained Markdown', () => {
     await expect(generateMarkdownBuffer({ browser, html: '<img alt="Badge" src="data:image/png;base64,bad">', format: 'gfm' })).rejects.toThrow(/Badge/);
   });
 });
+    await mkdir('.tmp', { recursive: true });

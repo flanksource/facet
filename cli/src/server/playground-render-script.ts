@@ -68,12 +68,13 @@ export const PLAYGROUND_RENDER_SCRIPT = `
         const response = await fetch(payload.url);
         if (!response.ok) throw new Error('Markdown download failed (HTTP ' + response.status + ')');
         const panel = document.createElement('div');
+        panel.style.cssText = 'display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;max-height:100%';
         const download = document.createElement('a');
         download.href = payload.url;
         download.download = 'document.md';
         download.textContent = 'Download Markdown';
         const source = document.createElement('pre');
-        source.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';
+        source.style.cssText = 'flex:1;min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
         source.textContent = await response.text();
         panel.append(download, source);
         return panel;

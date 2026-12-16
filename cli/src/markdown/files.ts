@@ -26,7 +26,7 @@ export async function writeMarkdown(path: string, content: Buffer | string): Pro
       }
     }
     if (node.type !== 'image' || /^https?:\/\//i.test(node.url)) return;
-    const index = source.lastIndexOf(node.url, end.offset);
+    const index = source.lastIndexOf(node.url, end.offset! - node.url.length);
     if (index < start.offset!) throw Error('Missing Markdown image destination');
     materialize(node.url, index);
   }
