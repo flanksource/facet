@@ -540,7 +540,7 @@ paths:
             text/markdown:
               schema:
                 type: string
-                description: Self-contained GFM or Azure DevOps PR comment with Base64 images
+                description: GFM or Azure DevOps PR comment with local images and captured visuals embedded as Base64. HTTP(S) images remain external links.
             application/pdf:
               schema:
                 type: string

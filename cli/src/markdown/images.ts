@@ -17,7 +17,9 @@ async function localImage(source: MarkdownSource, src: string): Promise<string> 
   const type = imageTypes.get(extname(path).toLowerCase());
   if (!type) throw new Error(`Unsupported Markdown image: ${src}`);
   const root = await realpath(source.root);
-  const file = await realpath(resolve(dirname(resolve(source.root, source.entryFile)), path));
+  const file = await realpath(path.startsWith('/')
+    ? resolve(root, '.' + path)
+    : resolve(dirname(resolve(source.root, source.entryFile)), path));
   const name = relative(root, file);
   if (isAbsolute(name) || name === '..' || name.startsWith('..' + sep)) throw new Error(`Image outside template project: ${src}`);
   if (!(await stat(file)).isFile()) throw new Error(`Expected an image file: ${src}`);
@@ -26,7 +28,7 @@ async function localImage(source: MarkdownSource, src: string): Promise<string> 
 
 export async function embedLocalImages(page: Page, source: MarkdownSource): Promise<void> {
   const paths = await page.evaluate(() => {
-    const images = Array.from(document.images).filter(image => image.checkVisibility() && !image.closest('[data-header-type],[data-footer-type],[data-facet-slide-notes]'));
+    const images = Array.from(document.images).filter(image => image.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !image.closest('[data-header-type],[data-footer-type],[data-facet-slide-notes]'));
     return [...new Set(images.map(image => image.getAttribute('src')).filter((src): src is string => !!src && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(src)))];
   });
   if (!paths.length) return;

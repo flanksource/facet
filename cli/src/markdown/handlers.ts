@@ -16,8 +16,9 @@ function progress(node: Element, supports: Supports) {
   const p = node.properties;
   const min = Number(p.dataMin ?? 0);
   const max = Number(p.dataMax);
-  const value = Number(p.dataValue);
-  if (![min, max, value].every(Number.isFinite) || max <= min || value < min || value > max) throw Error('Invalid Markdown progress range');
+  const raw = Number(p.dataValue);
+  const value = Math.max(min, Math.min(max, raw));
+  if (![min, max, raw].every(Number.isFinite) || max <= min) throw Error('Invalid Markdown progress range');
   const percent = Math.round(100 * (value - min) / (max - min));
   const count = Math.round(percent / 10);
   const parts = node.children.flatMap(child => {
@@ -57,6 +58,7 @@ function styledTable(table: Element, supports: Supports) {
   function render(node: Element): string | undefined {
     const tag = node.tagName;
     if (!/^(table|thead|tbody|tfoot|tr|td|th|strong|b|em|i|ins|del|s|mark|kbd|code|sup|sub|span|u|small|big|a|br)$/.test(tag)) return;
+    if (node.properties.dataValue !== undefined) return progress(node, supports).map(part => escape(part.value)).join('');
     if (tag === 'br') return '<br>';
     const css = styleFor(node, supports);
     if (css && (tag === 'th' || tag === 'td')) styled = true;

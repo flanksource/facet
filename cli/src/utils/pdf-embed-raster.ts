@@ -1,4 +1,5 @@
 import type { Browser, BrowserContext } from 'puppeteer-core';
+import { embedLocalImages, type MarkdownSource } from '../markdown/images.js';
 import { setPreparedContent } from './browser-readiness.js';
 import { EMBED_SELECTOR, type EmbedSize } from './embed.js';
 
@@ -13,12 +14,14 @@ export async function rasterizeEmbeds(options: {
   browser: Pick<Browser | BrowserContext, 'newPage'>;
   html: string;
   scale: EmbedSize;
+  source?: MarkdownSource;
   viewport?: { width: number; height: number };
 }): Promise<string> {
   const page = await options.browser.newPage();
   try {
     await page.setViewport({ ...(options.viewport ?? page.viewport() ?? { width: 800, height: 600 }), deviceScaleFactor: options.scale });
     await setPreparedContent(page, options.html);
+    if (options.source) await embedLocalImages(page, options.source);
     const count = await page.evaluate(({ selector, attribute }) => {
       const targets = Array.from(document.querySelectorAll(selector)).filter((el) => {
         const rect = el.getBoundingClientRect();

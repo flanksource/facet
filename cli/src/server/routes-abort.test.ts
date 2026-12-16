@@ -9,12 +9,12 @@ vi.mock('./render-pipeline.js', () => ({
   cleanupTempDir: vi.fn(),
   injectHeaderFooter: async ({ html }: { html: string }) => html,
   renderHTML: mocks.renderHTML,
-  renderHTMLStreamed: vi.fn(),
+  renderHTMLStreamed: mocks.renderHTML,
   resolveTemplateSource: async () => ({ consumerRoot: '/example', entryFile: 'Report.tsx', templateName: 'report' }),
-  respondWithOutput: vi.fn(),
+  respondWithOutput: async () => Response.json({ url: 's3://example/report.md', presignedUrl: 'https://example.org/report.md' }),
 }));
 
-import { handleRender } from './routes.js';
+import { handleRender, handleRenderStream } from './routes.js';
 
 describe('render cancellation', () => {
   it('returns the timeout while a template build is still running', async () => {
@@ -32,16 +32,31 @@ describe('render cancellation', () => {
     release('<html><body>report</body></html>');
   });
 
-  it('removes a disconnected request from the browser queue', async () => {
+  it('delivers an S3 result even when the cache contains a local result', async () => {
+    const request = new Request('http://facet.test/render/stream', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'export default null', format: 'gfm', output: 's3' }),
+    });
+    const config = { verbose: false, maxUploadSize: 1024 * 1024, renderTimeout: 10_000 } as ServerConfig;
+    const data = Buffer.from('report');
+    const cache = { get: () => ({contentType:'text/markdown', data}), lookup: () => ({contentType:'text/markdown', size:data.length}) } as unknown as RenderCache;
+    const result = await handleRenderStream(request, config, new WorkerPool(1, false), [], cache).text();
+    expect(result).toContain('https://example.org/report.md');
+    expect(result).not.toContain('/results/');
+  });
+
+  it.each(['stream', 'direct'])('removes a disconnected %s request from the browser queue', async mode => {
     const pool = new WorkerPool(1, false, { acquireTimeoutMs: 5_000 });
     const controller = new AbortController();
     const request = new Request('http://facet.test/render', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: 'export default null', format: 'pdf' }), signal: controller.signal,
+      body: JSON.stringify({ code: 'export default null', format: mode === 'stream' ? 'gfm' : 'pdf' }), signal: controller.signal,
     });
     const config = { verbose: false, maxUploadSize: 1024 * 1024, renderTimeout: 10_000 } as ServerConfig;
-    const cache = { lookup: () => undefined } as unknown as RenderCache;
-    const result = handleRender(request, config, pool, [], cache);
+    const cache = { lookup: () => undefined, get: () => undefined } as unknown as RenderCache;
+    const result = mode === 'stream'
+      ? handleRenderStream(request, config, pool, [], cache).text()
+      : handleRender(request, config, pool, [], cache);
     await vi.waitFor(() => expect(pool.stats().waiting).toBe(1));
     controller.abort(new DOMException('Client disconnected', 'AbortError'));
     const settled = await Promise.race([result.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500))]);

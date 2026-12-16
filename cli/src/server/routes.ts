@@ -203,6 +203,15 @@ export function handleRenderStream(
     try {
       await withRuntimeChain(async () => {
         signal.throwIfAborted();
+        if (parsed.output === 's3') {
+          progress.emit('building', 'Rendering for S3...');
+          const response = await doRender({ parsed, config, pool, templates, cache, s3, logger, timings, signal });
+          const result = await response.json() as { presignedUrl: string };
+          signal.throwIfAborted();
+          progress.emitResult(renderFormatMetadata(parsed.format).contentType, '', result.presignedUrl, timings.entries());
+          progress.emit('done', 'Upload complete');
+          return;
+        }
         const pageRuntime = config.pdfRenderer === 'page-runtime' && parsed.format === 'pdf';
         const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
         const cacheable = isCacheable(parsed, pageRuntime);
@@ -397,7 +406,15 @@ async function doRender(options: DirectRenderOptions): Promise<Response> {
   }
   const cacheKey = cacheKeyForRequest(parsed, config, await activeRuntimeIdentity());
   const cacheable = isCacheable(parsed, false);
-  const cached = cacheable ? cache.lookup(cacheKey) : undefined;
+  if (cacheable && parsed.output === 's3') {
+    const hit = cache.get(cacheKey);
+    if (hit) {
+      const { extension } = renderContentTypeMetadata(hit.contentType);
+      const templateName = parsed.source.kind === 'local' ? parsed.source.name : 'render';
+      return respondWithOutput({ content: hit.data, contentType: hit.contentType, extension, templateName, parsed, s3, logger });
+    }
+  }
+  const cached = cacheable && parsed.output !== 's3' ? cache.lookup(cacheKey) : undefined;
   if (cached) {
     const metadata = renderContentTypeMetadata(cached.contentType);
     if (metadata.binary) {
@@ -481,6 +498,7 @@ async function doRender(options: DirectRenderOptions): Promise<Response> {
     if (signal?.aborted) abort();
     let workerHealthy = true;
     try {
+      signal?.throwIfAborted();
       const output = await renderBinary({ browser: worker.browser, html, parsed, timings, logger, entryFile: resolved.entryFile, consumerRoot: resolved.consumerRoot });
       signal?.throwIfAborted();
       const storageKey = cacheable ? cacheKey : freshResultKey();
@@ -520,7 +538,7 @@ interface RenderArtifact {
 }
 
 async function doRenderStreamed(options: StreamRenderOptions): Promise<RenderArtifact> {
-  const { parsed, config, pool, templates, s3, logger, progress, timings } = options;
+  const { parsed, config, pool, templates, signal, logger, progress, timings } = options;
   let tempDir: string | undefined;
   let archiveCleanup: (() => void) | undefined;
   try {
@@ -566,7 +584,7 @@ async function doRenderStreamed(options: StreamRenderOptions): Promise<RenderArt
     // Once, ahead of the format branch, so html, png and pdf all carry it.
     html = injectCustomCss(injectFontScale(html, parsed.fontSize), parsed.css);
     if (parsed.format === 'html') {
-      html = showSlideNotes(await materializeBrowserHTML(html, pool, logger));
+      html = showSlideNotes(await materializeBrowserHTML(html, pool, logger, signal));
       progress.emit('done', 'HTML render complete');
       return {
         content: html,
@@ -577,17 +595,21 @@ async function doRenderStreamed(options: StreamRenderOptions): Promise<RenderArt
     const metadata = renderFormatMetadata(parsed.format);
     const stage = `rendering-${parsed.format}` as const;
     progress.emit(stage, 'Acquiring browser worker...');
-    const worker = await pool.acquire();
+    const worker = await pool.acquire(signal);
+    const abort = () => { void worker.browser.close().catch((error: unknown) => logger.warn(`Failed to stop browser: ${String(error)}`)); };
+    signal?.addEventListener('abort', abort, { once: true });
     let workerHealthy = true;
     try {
+      signal?.throwIfAborted();
       const output = await renderBinary({ browser: worker.browser, html, parsed, timings, logger, entryFile: resolved.entryFile, progress, consumerRoot: resolved.consumerRoot });
-      if (parsed.output === 's3' && s3) progress.emit('uploading', 'Uploading to S3...');
+      signal?.throwIfAborted();
       return { content: output, metadata };
     } catch (error) {
       workerHealthy = worker.browser.connected;
       throw error;
     } finally {
-      await pool.release(worker, workerHealthy);
+      signal?.removeEventListener('abort', abort);
+      await pool.release(worker, workerHealthy && !signal?.aborted);
     }
   } finally {
     archiveCleanup?.();
