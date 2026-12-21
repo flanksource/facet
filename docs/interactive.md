@@ -18,7 +18,7 @@ import {
 | `ControlSlot control print` | A control (verdict, input) in interactive mode; its static stand-in (a checkbox, a blank) in print. |
 | `AnnotationSlot interactive print` | An editable comment in interactive mode; the recorded text in print. Renders nothing when the active mode has no content. |
 | `SourceLink href` | An anchor to where a statement came from; plain text when `href` is absent. |
-| `TechnicalDetails summary open` | A native `<details>`: collapsed on screen unless `open`, always expanded in print so nothing is hidden on paper. |
+| `TechnicalDetails summary open` | A native `<details>`: collapsed on screen unless `open`, always expanded in print mode so nothing is hidden on paper. Browser-printing an interactive page keeps a closed `<details>` closed (the browser omits its body), so pass `open` where the body must appear on paper. |
 
 Slots emit `data-slot` and `data-mode` attributes so a stylesheet can target them (for example hiding `[data-slot="control"][data-mode="interactive"]` under `@media print`).
 
