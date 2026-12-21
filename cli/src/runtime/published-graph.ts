@@ -118,7 +118,7 @@ export function readPublishedGraph(roots: RuntimeRoot[]) {
   }
   const barrels = publishedBarrels(opened);
   const files: Record<string, string> = Object.create(null);
-  for (const [url, source] of sources) files[`/npm/${url}`] = publishedFile(source, url);
+  for (const [url, source] of sources) files[`/npm/${url}`] = publishedFile([source, ...priority.filter(runtime => runtime !== source)], url);
   if (conflicts.size) {
     const [first] = conflicts;
     const more = conflicts.size > 1 ? ` and ${conflicts.size - 1} other files` : '';
@@ -141,18 +141,23 @@ export function readPublishedGraph(roots: RuntimeRoot[]) {
   };
 }
 
-function publishedFile({ root, layers, libraries }: OpenRoot, url: string): string {
+/** A library's files come from the runtime that provides it; any other package from the first candidate that has the file. */
+function publishedFile(candidates: OpenRoot[], url: string): string {
   const packageId = /^(?:@[^/@]+\/)?[^/@]+@[^/]+/.exec(url)?.[0];
   if (!packageId) throw new Error(`Runtime asset ${url} has no package`);
   const name = packageId.slice(0, packageId.lastIndexOf('@'));
-  if ((runtimeLibraries as readonly string[]).includes(name) && !libraries.includes(name)) {
-    throw new Error(`Runtime asset ${url} belongs to ${name}, which ${root} does not provide`);
+  const library = (runtimeLibraries as readonly string[]).includes(name);
+  const roots = library ? candidates.filter(({ libraries }) => libraries.includes(name)) : candidates;
+  if (!roots.length) throw new Error(`Runtime asset ${url} belongs to ${name}, which no runtime in ${candidates.map(({ root }) => root).join(', ')} provides`);
+  for (const { root, layers } of roots) {
+    const entry = Object.hasOwn(layers.browserPackages, packageId) && layers.browserPackages[packageId];
+    if (!entry) continue;
+    if (roots.length > 1 && !existsSync(resolve(root, entry.path, url.slice(packageId.length + 1)))) continue;
+    const file = containedPath(containedPath(root, entry.path), url.slice(packageId.length + 1));
+    if (!statSync(file).isFile()) throw new Error(`Runtime asset ${url} at ${file} is not a file`);
+    return file;
   }
-  const entry = Object.hasOwn(layers.browserPackages, packageId) && layers.browserPackages[packageId];
-  if (!entry) throw new Error(`Runtime asset ${url} has no package in ${root}`);
-  const file = containedPath(containedPath(root, entry.path), url.slice(packageId.length + 1));
-  if (!statSync(file).isFile()) throw new Error(`Runtime asset ${url} at ${file} is not a file`);
-  return file;
+  throw new Error(`Runtime asset ${url} has no package in ${roots.map(({ root }) => root).join(', ')}`);
 }
 
 function verifyIntegrity(integrity: Record<string, string>, locate: (url: string) => string): void {
@@ -180,7 +185,7 @@ export function validateRuntimeFiles(directory: string): void {
   const root: OpenRoot = { root: realpathSync(directory), layers, libraries };
   const integrity = { ...layers.browserCatalog.integrity };
   for (const name of libraries) Object.assign(integrity, readBrowserFragment(root.root, name).integrity);
-  verifyIntegrity(integrity, url => publishedFile(root, url));
+  verifyIntegrity(integrity, url => publishedFile([root], url));
 }
 
 function packageNames(modules: string): string[] {
