@@ -3,7 +3,7 @@ import {
   AnnotationSlot, ControlSlot, SourceLink, TechnicalDetails, createReportControls,
 } from '@flanksource/facet/interactive';
 
-export type Check = { id: string; text: string; detail?: string };
+export type Check = { id: string; text: string; detail?: string; note?: string };
 
 export type ChecklistControls = {
   verdict: (id: string) => React.ReactNode;
@@ -23,7 +23,7 @@ export default function ChecklistReport({ title, checks }: { title: string; chec
       {checks.map((check) => <li key={check.id}>
         <ControlSlot print={<Box />} control={controls?.verdict(check.id)} />{' '}
         <SourceLink href={controls?.sourceHref?.(check.id)}>{check.text}</SourceLink>
-        <AnnotationSlot interactive={controls?.comment(check.id)} />
+        <AnnotationSlot print={check.note} interactive={controls?.comment(check.id)} />
         {check.detail && <TechnicalDetails summary="Technical details">{check.detail}</TechnicalDetails>}
       </li>)}
     </ul>

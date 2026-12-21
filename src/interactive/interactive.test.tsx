@@ -114,7 +114,7 @@ describe('slots (interactive)', () => {
     const { container } = render(<ReportModeProvider mode="interactive"><TechnicalDetails summary="More">body</TechnicalDetails></ReportModeProvider>);
     const details = container.querySelector('details')!;
     expect(details.open).toBe(false);
-    details.open = true;
+    fireEvent.click(container.querySelector('summary')!);
     expect(details.open).toBe(true);
   });
 });
