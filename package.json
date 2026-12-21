@@ -20,6 +20,10 @@
       "import": "./dist/components/index.js"
     },
     "./styles.css": "./dist/styles.css",
+    "./interactive": {
+      "types": "./dist/interactive/index.d.ts",
+      "import": "./dist/interactive/index.js"
+    },
     "./browser-preview": {
       "types": "./dist/playground/browser-runtime.d.ts",
       "import": "./dist/playground/browser-runtime.js"

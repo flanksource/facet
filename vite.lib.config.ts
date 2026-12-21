@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     dts({
       entryRoot: 'src',
-      include: ['src/components/**', 'src/utils/**', 'src/types/**', 'src/playground/browser-runtime.tsx', 'src/playground/browser-page.ts'],
+      include: ['src/components/**', 'src/utils/**', 'src/types/**', 'src/playground/browser-runtime.tsx', 'src/playground/browser-page.ts', 'src/interactive/index.tsx'],
       outDir: 'dist',
       tsconfigPath: './tsconfig.lib.json',
     }),
@@ -16,7 +16,7 @@ export default defineConfig({
   build: {
     target: 'esnext',
     lib: {
-      entry: { 'components/index': resolve(__dirname, 'src/components/index.tsx'), 'playground/browser-runtime': resolve(__dirname, 'src/playground/browser-runtime.tsx') },
+      entry: { 'components/index': resolve(__dirname, 'src/components/index.tsx'), 'playground/browser-runtime': resolve(__dirname, 'src/playground/browser-runtime.tsx'), 'interactive/index': resolve(__dirname, 'src/interactive/index.tsx') },
       formats: ['es'],
     },
     outDir: 'dist',
