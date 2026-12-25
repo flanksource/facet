@@ -8,7 +8,7 @@
     "dev": "rspress dev --port 5303",
     "build": "rspress build",
     "preview": "rspress preview --port 5303",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsrs -p tsconfig.json",
     "render:diagrams": "cd diagrams && facet html how-facet-works.tsx how-facet-works-narrow.tsx --live --inline -o ../content/public/diagrams",
     "review:diagrams": "cd diagrams && facet png how-facet-works.tsx --live --viewport 1100x800 --autocrop -o ../../.tmp/site/diagrams && facet png how-facet-works-narrow.tsx --live --viewport 560x900 --autocrop -o ../../.tmp/site/diagrams",
     "render:hero": "node scripts/render-hero.mjs"
@@ -30,6 +30,6 @@
     "react-dom": "^19.2.8",
     "tailwind-merge": "^3.7.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.3"
+    "tsrs": "7.1.0"
   }
 }

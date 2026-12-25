@@ -11,5 +11,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["rspress.config.ts", "content", "components", "theme"]
+  "include": ["global.d.ts", "rspress.config.ts", "content", "components", "theme"]
 }
