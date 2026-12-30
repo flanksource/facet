@@ -33,7 +33,7 @@ jobs:
             cli/pnpm-lock.yaml
 
       - name: Setup tools
-        uses: flanksource/deps@92d640aba10afe1f8c384f42b0a356a0502cd7ce # v1.0.51
+        uses: flanksource/deps@eee768ba71c0c670b9d945b806f23f24c1e43d55 # v1.0.74
         with:
           tools: task@v3.39.2
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
