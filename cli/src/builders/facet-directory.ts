@@ -446,7 +446,7 @@ export default defineConfig(async () => {
   ssr: {
     noExternal: true,
     resolve: {
-      conditions: ['node', 'import', 'module', 'browser', 'default'],
+      conditions: ['node', 'import', 'module', 'default'],
       externalConditions: ['node'],
     },
   },

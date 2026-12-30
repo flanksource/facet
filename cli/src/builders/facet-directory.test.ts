@@ -123,6 +123,16 @@ describe('FacetDirectory.generateViteConfig remark plugins', () => {
     }
   });
 
+  // A package's browser build may touch the DOM while loading, as react-markdown's
+  // decode-named-character-reference does, and the SSR bundle runs in Node.
+  it('never resolves browser builds into the SSR bundle', async () => {
+    const dir = new FacetDirectory({ consumerRoot, templateFile: 'deck.tsx', logger });
+    dir.generateViteConfig();
+
+    const ssr = (await readFile(join(facetRoot, 'vite.config.ts'), 'utf-8')).split('ssr: {')[1];
+    expect(ssr).toContain("conditions: ['node', 'import', 'module', 'default']");
+  });
+
   it('keeps Markdown extension defaults and appends frontmatter plugins', async () => {
     const dir = new FacetDirectory({
       consumerRoot,
