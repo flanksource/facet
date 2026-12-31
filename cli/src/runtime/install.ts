@@ -4,6 +4,7 @@ import { resolvePackageManager } from '../utils/package-manager.js';
 import { spawnLowPriority } from '../utils/subprocess-priority.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dump } from 'js-yaml';
 
 export function isStoreCorruptionError(output: string): boolean {
   return /ERR_PNPM_ENOENT/.test(output) && /(importPackage|reflink)/.test(output);
@@ -18,7 +19,8 @@ export async function installModules(root: string, options: { logger?: Logger; p
   const nodeLinker = options.nodeLinker ?? 'hoisted';
   const manager = await resolvePackageManager(root);
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  writeFileSync(join(root, 'pnpm-workspace.yaml'), JSON.stringify({
+  // pnpm adds packages younger than its minimum release age to this file, and pnpm 12 can only edit block YAML.
+  writeFileSync(join(root, 'pnpm-workspace.yaml'), dump({
     ...manifest.pnpm,
     packages: ['.'],
     nodeLinker,
